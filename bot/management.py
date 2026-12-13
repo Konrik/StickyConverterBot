@@ -1,10 +1,12 @@
 """Owner-only changes. Resolve IDs against the current Telegram set before each edit."""
 
+import time
 from contextlib import suppress
 
-from aiogram.exceptions import TelegramAPIError
+from aiogram.exceptions import TelegramAPIError, TelegramRetryAfter
+from aiohttp import ClientError
 
-from .dialog import btn, keyboard, menu, open_pack
+from .dialog import Job, btn, keyboard, menu, open_pack
 from .i18n import tr
 from .seventv import SevenTVError
 
@@ -37,6 +39,7 @@ class Management:
         ]
         if user.id == owner.owner_user_id:
             rows += [
+                [f.button(tr("ai_pack"), "ai_pack")],
                 [f.button(tr("rename"), "rename"), f.button(tr("clean"), "clean")],
                 [f.button(tr("hide"), "hide"), f.button(tr("delete_pack"), "delete_pack")],
             ]
@@ -174,6 +177,71 @@ class Management:
         await msg.answer(tr("dupes_found", len(f.selected), pack.title))
         await self.selection(msg, f, pack)
 
+    async def pack_emoji(self, msg, owner, f, pack, apply):
+        cfg = self.lib.cfg
+        if self.db.setting("disable_ai"):
+            return await msg.answer(tr("ai_disabled"))
+        if not cfg.deepseek_key:
+            return await msg.answer(tr("ai_off"))
+        items = (await self.lib.refresh(pack)).stickers
+        signature = (pack.title, tuple((s.file_unique_id, s.emoji) for s in items))
+        total = len(items)
+        if not apply:
+            self.renew(f)
+            f.signature = signature
+            return await msg.answer(
+                tr("ai_warn", pack.title, total, self.db.ai_remaining(f.user, self.db.limits(f.user, cfg)[0])),
+                reply_markup=keyboard([f.button(tr("ai_confirm"), "ai_apply")], self.dismiss(f)),
+            )
+        self.drop(f)
+        if f.signature != signature:
+            return await msg.edit_text(tr("changed"))
+        job = Job(f.user)
+        self.dialog.jobs[owner.owner_key] = job
+        updated = 0
+        reason = ""
+        next_update = 0
+        try:
+            for index, item in enumerate(items):
+                if job.stopped:
+                    break
+                if time.monotonic() >= next_update:
+                    await msg.edit_text(tr("ai_progress", index, total, updated),
+                                        reply_markup=keyboard([btn(tr("stop"), "cancel")]))
+                    next_update = time.monotonic() + 4
+                if job.stopped:
+                    break
+                try:
+                    symbols, error = await self.lib.ai.suggest(f.user, item=item)
+                    if job.stopped:
+                        break
+                    if error:
+                        reason = error
+                        if error in ("ai_auth", "ai_off", "ai_network", "ai_disabled"):
+                            break
+                        continue
+                    await self.lib.bot.set_sticker_emoji_list(sticker=item.file_id, emoji_list=symbols)
+                    updated += 1
+                except TelegramRetryAfter:
+                    reason = "ai_telegram"
+                    break
+                except (TelegramAPIError, ClientError, OSError):
+                    reason = "ai_telegram"
+            with suppress(TelegramAPIError, ClientError, OSError):
+                await self.lib.refresh(pack)
+            text = tr("ai_summary", pack.title, updated, total - updated)
+            if job.stopped:
+                text += "\n" + tr("ai_stopped")
+            elif reason:
+                text += "\n" + tr(reason)
+            markup = keyboard([open_pack(pack)], menu())
+            try:
+                await msg.edit_text(text, reply_markup=markup)
+            except TelegramAPIError:
+                await msg.answer(text, reply_markup=markup)
+        finally:
+            self.dialog.jobs.pop(owner.owner_key, None)
+
     async def manage_button(self, msg, user, owner, f, op):
         pack = self.db.get_pack_by_name(owner.owner_key, f.source)
         if pack is None:
@@ -189,6 +257,8 @@ class Management:
                 return await msg.answer(tr("tt_prompt"))
             return await self.instructions(msg, op == "file")
         self.owned(owner, f)
+        if op in ("ai_pack", "ai_apply"):
+            return await self.pack_emoji(msg, owner, f, pack, op == "ai_apply")
         if op in ("rename", "edit_emoji"):
             self.renew(f)
             self.inputs[user.id] = (f, op)

@@ -11,11 +11,13 @@ from pathlib import Path
 
 from aiogram import Bot, Dispatcher
 from aiogram.exceptions import TelegramAPIError, TelegramNetworkError, TelegramNotFound, TelegramUnauthorizedError
-from aiogram.types import ErrorEvent
+from aiogram.types import BotCommandScopeChat, ErrorEvent
 from dotenv import dotenv_values, set_key
 
 from bot.config import load_config
-from bot.dialog import COMMANDS, Dialog
+from bot.admin import watch_balance
+from bot.dialog import COMMANDS, Dialog, commands
+from bot.i18n import use_language
 from bot.packs import Library
 from bot.seventv import SevenTVClient
 from bot.storage import Storage
@@ -80,14 +82,27 @@ async def run(interactive: bool):
             try:
                 dp = Dispatcher()
                 dp.errors.register(on_error)
-                dp.include_router(Dialog(Library(bot, me.username, cfg, db, api)).router)
+                dialog = Dialog(Library(bot, me.username, cfg, db, api))
+                dp.include_router(dialog.router)
                 try:
                     await bot.set_my_commands(COMMANDS)
+                    if cfg.admin_user_id and cfg.is_user_allowed(cfg.admin_user_id):
+                        with use_language(db.get_language(cfg.admin_user_id)):
+                            await bot.set_my_commands(commands(True), scope=BotCommandScopeChat(chat_id=cfg.admin_user_id))
                 except TelegramAPIError:
                     print("Не удалось обновить меню. Текстовые команды доступны.")
                 print(f"StickyConverterBot 2.0 запущен. Откройте https://t.me/{me.username} и нажмите «Старт».")
                 print("Оставьте это окно открытым. Для остановки нажмите Ctrl+C.")
-                await dp.start_polling(bot, close_bot_session=False, allowed_updates=dp.resolve_used_update_types())
+                monitor = asyncio.create_task(watch_balance(dialog.lib))
+                try:
+                    await dp.start_polling(bot, close_bot_session=False, allowed_updates=dp.resolve_used_update_types())
+                finally:
+                    tasks = [monitor]
+                    if dialog.panel.task:
+                        tasks.append(dialog.panel.task)
+                    for task in tasks:
+                        task.cancel()
+                    await asyncio.gather(*tasks, return_exceptions=True)
             finally:
                 await api.close()
             return

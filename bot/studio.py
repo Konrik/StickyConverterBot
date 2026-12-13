@@ -17,6 +17,7 @@ from aiogram.exceptions import TelegramAPIError, TelegramBadRequest, TelegramRet
 from aiogram.types import BufferedInputFile, Sticker
 
 from .dialog import Job, btn, keyboard, menu, open_pack, reason
+from .admin import count_event
 from . import tiktok_comment as tiktok
 from .converter import ConversionError
 from .i18n import tr
@@ -46,6 +47,8 @@ class Flow:
     start: float = 0
     mode: str = ""
     symbol: str = ""
+    automatic: list[str] = field(default_factory=list)
+    ai_error: str = ""
     hashes: dict = field(default_factory=dict)
     moving: bool = False
     selected: dict = field(default_factory=dict)
@@ -156,7 +159,7 @@ class Studio(Management):
             uid,
             original=file.file_id,
             mode=owner.long_anim_mode,
-            symbol=extract_first_emoji(msg.caption or "") or owner.default_emoji,
+            symbol=extract_first_emoji(msg.caption or "") or "",
         )
         await self.prepare_upload(msg, owner, f)
 
@@ -173,14 +176,20 @@ class Studio(Management):
         await self.preview(msg, owner, f)
 
     async def render(self, msg, f):
+        self.lib.check_upload(f.user, "tiktok" if f.tiktok_urls else "files")
         async with self.lib.conversions:
             if f.tiktok_urls:
                 media = await asyncio.to_thread(tiktok.prepare, f.tiktok_urls, self.lib.cfg.ffmpeg_path, f.mode, f.start)
             else:
                 data = await self.lib.content(f.original)
                 media = await asyncio.to_thread(convert_file, data, self.lib.cfg.ffmpeg_path, f.mode, f.start)
+        f.automatic, f.ai_error = [], ""
+        if not f.symbol and self.db.emoji_mode(f.user) == "auto":
+            f.automatic, f.ai_error = await self.lib.ai.suggest(
+                f.user, raw=media.data, video=media.format == "video"
+            )
         sent = await msg.answer_sticker(
-            BufferedInputFile(media.data, filename=media.filename), emoji=f.symbol
+            BufferedInputFile(media.data, filename=media.filename), emoji=f.symbol or None
         )
         if not sent.sticker:
             raise SevenTVError(tr("bad_upload"))
@@ -213,6 +222,7 @@ class Studio(Management):
         await msg.answer(tr("sticker_choice"), reply_markup=keyboard(*rows, self.dismiss(f)))
 
     async def load_set(self, msg, owner, f):
+        self.lib.check_upload(f.user, "telegram")
         try:
             remote = await self.lib.bot.get_sticker_set(name=f.source)
         except TelegramBadRequest:
@@ -252,6 +262,7 @@ class Studio(Management):
         await msg.answer(text, reply_markup=keyboard(*rows))
 
     async def tiktok_upload(self, msg, owner, link, symbol):
+        self.lib.check_upload(msg.from_user.id, "tiktok")
         status = await msg.answer(tr("tt_loading"))
         try:
             async with self.tiktok_slots:
@@ -262,10 +273,11 @@ class Studio(Management):
         failed = 0
         for urls in groups:
             f = Flow(msg.from_user.id, original="tiktok", tiktok_urls=urls,
-                     mode=owner.long_anim_mode, symbol=symbol or owner.default_emoji)
+                     mode=owner.long_anim_mode, symbol=symbol or "")
             try:
                 await self.prepare_upload(msg, owner, f)
             except ConversionError:
+                count_event("errors")
                 failed += 1
         with suppress(TelegramAPIError):
             if failed:
@@ -301,6 +313,7 @@ class Studio(Management):
                 await self.change_emoji(msg, owner, f, text)
                 return True
             f.symbol = text
+            f.automatic, f.ai_error = [], ""
         elif action == "clip":
             try:
                 if not re.fullmatch(r"(?:\d{1,2}:)?\d{1,3}(?:[.,]\d{1,2})?", text):
@@ -394,8 +407,13 @@ class Studio(Management):
         )
         rows = []
         text = tr("confirm_add", title, sizes[0] if sizes else 0)
+        manual = f.original and not f.symbol and self.db.emoji_mode(f.user) == "manual"
         if f.original:
-            text += "\n" + f.symbol
+            if manual:
+                self.inputs[f.user] = (f, "emoji")
+            text += "\n" + (tr("ask_emoji") if manual else f.symbol or " ".join(f.automatic) or owner.default_emoji)
+            if f.ai_error:
+                text += "\n" + tr(f.ai_error)
             if f.duration:
                 text += " · " + tr("muted")
                 if f.duration > 3:
@@ -413,7 +431,8 @@ class Studio(Management):
         if pending:
             if len(f.items) > 1 or sum(sizes[:1]) + len(pending) > 120:
                 text += "\n" + tr("distribution", " + ".join(map(str, split_counts(sizes, len(pending)))))
-            rows.append([f.button(tr("move" if f.moving else "add_confirm"), "go")])
+            if not manual:
+                rows.append([f.button(tr("move" if f.moving else "add_confirm"), "go")])
         else:
             text += "\n" + tr("duplicate", title)
         rows.append([f.button(tr("other_pack"), "dest")])
@@ -463,15 +482,20 @@ class Studio(Management):
                         f.target,
                         item,
                         sticker_format(item),
-                        f.symbol or item.emoji or owner.default_emoji,
+                        f.symbol or f.automatic or (item.emoji if not f.original else None) or owner.default_emoji,
                         self.origin(f, item),
                         f.source_name or "Telegram",
                         exclude=f.source if f.moving else None,
+                        actor=f.user, channel="tiktok" if f.tiktok_urls else "files" if f.original else "telegram",
                     )
                     added += 1
                     if self.dialog.drafts.get(f.user) == f.target:
                         self.dialog.drafts.pop(f.user, None)
+                except SevenTVError as exc:
+                    error = str(exc)
+                    break
                 except TelegramAPIError as exc:
+                    count_event("errors")
                     failed += 1
                     error = reason(exc)
                     if isinstance(exc, TelegramRetryAfter) or failed >= 3:

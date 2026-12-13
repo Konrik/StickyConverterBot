@@ -55,13 +55,29 @@ Open **`/packs`** to sync Telegram changes, check free slots or switch the activ
 | `/start` · `/help` | Get started or see examples |
 | `/new Cats` · `/packs` | Name a new pack or manage existing ones |
 | `/file` · `/tiktok` · `/import` | See upload and import instructions |
-| `/emoji 😄` · `/mode` | Set the default emoji and long-animation behavior |
+| `/emoji` · `/mode` | Choose automatic, fixed or manual emoji and adjust long animations |
 | `/language` | Switch between English and Russian |
 | `/cancel` | Cancel a draft or stop an import after the current sticker |
 
 </details>
 
 <a id="setup"></a>
+
+## Emoji suggestions and admin tools
+
+These features are available in [the main branch](https://github.com/Konrik/StickyConverterBot/archive/refs/heads/main.zip). Back up `data/bot.db` before updating. Set these optional values in your private `.env` and restart the bot.
+
+| Setting | Purpose |
+| --- | --- |
+| `DEEPSEEK_API_KEY` | Enables DeepSeek Flash for users who opt in |
+| `DEEPSEEK_DAILY_LIMIT=150` | Daily requests per user, reset at midnight UTC |
+| `ADMIN_USER_ID` | One numeric Telegram user ID for the private `/admin` panel. Include it in `ALLOWED_USER_IDS` if configured |
+
+**Emoji** · Use `/emoji` to opt in to Auto. Small sticker previews are sent to DeepSeek for 1–3 suggestions. API charges may apply. Explicit emoji take priority. Use `/emoji 😄` to return to a fixed emoji. Pack owners can choose **AI emoji for this pack** under `/packs` and confirm replacement. Stopping keeps completed edits.
+
+**Administration** · Open `/admin` → **DeepSeek · Usage** for account balance and estimated bot costs. The panel includes activity charts, user search, per-user limits, VIP, blocking, service controls, diagnostics and alerts. VIP triples inherited limits. Individual overrides take priority. A sticker limit of zero means unlimited. An AI limit of zero prevents new requests.
+
+The database stores Telegram IDs, names, activity and up to 1,000 recent events. Alerts can include profile and pack links. Broadcasts require a preview and explicit confirmation. They exclude the administrator, blocked users and anyone outside the configured access list.
 
 ## Run your own bot
 

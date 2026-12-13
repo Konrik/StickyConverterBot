@@ -4,6 +4,7 @@ import sqlite3
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
+from .admin_store import AdminStore, SCHEMA
 
 
 @dataclass
@@ -41,7 +42,7 @@ class StickerRecord:
     emoji: str
 
 
-class Storage:
+class Storage(AdminStore):
     def __init__(self, db_path: Path) -> None:
         self.db_path = db_path
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
@@ -61,6 +62,24 @@ class Storage:
         with self._connect() as conn:
             conn.executescript(
                 """
+                CREATE TABLE IF NOT EXISTS emoji_modes (
+                    uid INTEGER PRIMARY KEY, mode TEXT NOT NULL
+                );
+                CREATE TABLE IF NOT EXISTS emoji_cache (
+                    digest TEXT PRIMARY KEY, symbols TEXT NOT NULL
+                );
+                CREATE TABLE IF NOT EXISTS emoji_usage (
+                    uid INTEGER PRIMARY KEY, day TEXT NOT NULL, used INTEGER NOT NULL
+                );
+                CREATE TABLE IF NOT EXISTS daily_ai (
+                    day TEXT NOT NULL, uid INTEGER NOT NULL, used INTEGER NOT NULL DEFAULT 0,
+                    tokens INTEGER NOT NULL DEFAULT 0, errors INTEGER NOT NULL DEFAULT 0,
+                    cached INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(day, uid)
+                );
+                INSERT OR IGNORE INTO daily_ai(day,uid,used) SELECT day,uid,used FROM emoji_usage;
+                CREATE TABLE IF NOT EXISTS admin_alerts (
+                    uid INTEGER PRIMARY KEY, starts INTEGER DEFAULT 0, stickers INTEGER DEFAULT 0
+                );
                 CREATE TABLE IF NOT EXISTS user_languages (
                     user_id INTEGER PRIMARY KEY,
                     language TEXT NOT NULL CHECK(language IN ('en', 'ru'))
@@ -105,6 +124,9 @@ class Storage:
                 CREATE INDEX IF NOT EXISTS idx_emote ON stickers(owner_key, emote_id);
                 """
             )
+            conn.executescript(SCHEMA)
+            if "cost" not in {r["name"] for r in conn.execute("PRAGMA table_info(daily_ai)")}:
+                conn.execute("ALTER TABLE daily_ai ADD COLUMN cost REAL NOT NULL DEFAULT 0")
             columns = {r["name"] for r in conn.execute("PRAGMA table_info(packs)")}
             if "collection" not in columns:
                 conn.execute("ALTER TABLE packs ADD COLUMN collection TEXT NOT NULL DEFAULT 'default'")
@@ -182,6 +204,70 @@ class Storage:
                 "DELETE FROM stickers WHERE owner_key=? AND pack_name=?", (pack.owner_key, pack.name)
             )
             conn.execute("DELETE FROM packs WHERE owner_key=? AND id=?", (pack.owner_key, pack.id))
+
+    def emoji_mode(self, uid):
+        with self._connect() as conn:
+            row = conn.execute("SELECT mode FROM emoji_modes WHERE uid=?", (uid,)).fetchone()
+            return row[0] if row else "fixed"
+
+    def set_emoji_mode(self, uid, mode):
+        with self._connect() as conn:
+            conn.execute("INSERT OR REPLACE INTO emoji_modes VALUES (?,?)", (uid, mode))
+
+    def cached_symbols(self, digest):
+        with self._connect() as conn:
+            row = conn.execute("SELECT symbols FROM emoji_cache WHERE digest=?", (digest,)).fetchone()
+            return row[0].split() if row else []
+
+    def cache_symbols(self, digest, symbols):
+        with self._connect() as conn:
+            conn.execute("INSERT OR REPLACE INTO emoji_cache VALUES (?,?)", (digest, " ".join(symbols)))
+
+    def ai_remaining(self, uid, limit):
+        with self._connect() as conn:
+            row = conn.execute("SELECT used FROM daily_ai WHERE uid=? AND day=date('now')", (uid,)).fetchone()
+            return max(0, limit - (row[0] if row else 0))
+
+    def reserve_ai(self, uid, limit):
+        if limit <= 0:
+            return False
+        with self._connect() as conn:
+            day = conn.execute("SELECT date('now')").fetchone()[0]
+            updated = conn.execute("""
+                INSERT INTO daily_ai(day,uid,used) VALUES (?,?,1)
+                ON CONFLICT(day,uid) DO UPDATE SET used=used+1 WHERE used<?
+            """, (day,uid,limit)).rowcount
+            return day if updated else False
+
+    def ai_result(self, uid, day=None, *, tokens=0, failed=False, cached=False, cost=0):
+        with self._connect() as conn:
+            conn.execute("""
+                INSERT INTO daily_ai(day,uid,tokens,errors,cached,cost) VALUES (coalesce(?,date('now')),?,?,?,?,?)
+                ON CONFLICT(day,uid) DO UPDATE SET tokens=tokens+excluded.tokens,
+                    errors=errors+excluded.errors, cached=cached+excluded.cached,cost=cost+excluded.cost
+            """, (day, uid, tokens, failed, cached, cost))
+
+    def usage(self):
+        with self._connect() as conn:
+            return conn.execute("""
+                WITH periods(lo,hi) AS (VALUES(0,0),(1,1),(0,6),(0,29))
+                SELECT coalesce(sum(used),0), coalesce(sum(tokens),0), coalesce(sum(errors),0),
+                       coalesce(sum(cached),0), count(distinct case when used>0 then uid end)
+                FROM periods LEFT JOIN daily_ai
+                    ON day BETWEEN date('now','-'||hi||' days') AND date('now','-'||lo||' days')
+                GROUP BY hi ORDER BY hi
+            """).fetchall()
+
+    def alerts(self, uid, change=None):
+        with self._connect() as conn:
+            if change:
+                field, value = change
+                if field not in ("starts", "stickers") or value not in ("0", "1"):
+                    raise ValueError("Invalid alert setting")
+                conn.execute("INSERT OR IGNORE INTO admin_alerts(uid) VALUES (?)", (uid,))
+                conn.execute(f"UPDATE admin_alerts SET {field}=? WHERE uid=?", (int(value), uid))
+            row = conn.execute("SELECT starts,stickers FROM admin_alerts WHERE uid=?", (uid,)).fetchone()
+            return dict(row) if row else {"starts": 0, "stickers": 0}
 
     def get_language(self, user_id: int) -> str | None:
         with self._connect() as conn:

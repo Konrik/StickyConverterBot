@@ -14,12 +14,70 @@ def use_language(language: str | None):
         _language.reset(token)
 
 
+def local(english, russian):
+    return russian if _language.get() == "ru" else english
+
+
 def tr(key: str, *args) -> str:
     english, russian = MESSAGES[key]
     return (russian if _language.get() == "ru" else english).format(*args)
 
 
 MESSAGES = {
+    "admin": ("Admin panel", "Панель администратора"),
+    "maintenance": ("Maintenance in progress. Try again later.", "Идут технические работы. Попробуй позже."),
+    "source_off": ("This source is temporarily disabled.", "Этот источник временно отключён."),
+    "sticker_limit": ("Daily sticker limit reached until 00:00 UTC.", "Лимит стикеров исчерпан до 00:00 UTC."),
+    "ai_disabled": ("AI temporarily disabled.", "ИИ временно отключён."),
+    "usage": ("API usage and notifications", "Расход API и уведомления"),
+    "usage_title": ("📊 DeepSeek Flash · Bot usage (UTC)", "📊 DeepSeek Flash · Статистика бота (UTC)"),
+    "balance": ("Account balance · {}", "Баланс аккаунта · {}"),
+    "balance_unknown": ("Unavailable", "Недоступен"),
+    "today": ("Today", "Сегодня"),
+    "yesterday": ("Yesterday", "Вчера"),
+    "week": ("Last 7 days", "За 7 дней"),
+    "month": ("Last 30 days", "За 30 дней"),
+    "usage_row": (
+        "{}\nRequests {} · Tokens {}\nErrors {} · Cache hits {} · API users {}",
+        "{}\nЗапросов {} · Токенов {}\nОшибок {} · Из кеша {} · Пользователей API {}",
+    ),
+    "usage_note": (
+        "Daily requests per user · {}. Failed attempts count toward the limit. History starts when tracking was enabled.\n\nTap to toggle private notifications.",
+        "Запросов в сутки на человека · {}. Неудачные попытки входят в лимит. История доступна с начала учёта.\n\nНажми на кнопку, чтобы переключить личные уведомления.",
+    ),
+    "log_starts": ("Bot starts", "Запуски бота"),
+    "log_stickers": ("Packs and stickers", "Наборы и стикеры"),
+    "on": ("On", "Вкл"),
+    "off": ("Off", "Выкл"),
+    "user_started": ("👋 Bot started · /start", "👋 Запуск бота · /start"),
+    "user_added": ("🖼 Stickers added · {}", "🖼 Добавлено стикеров · {}"),
+    "new_log_pack": ("🆕 New pack", "🆕 Новый набор"),
+    "em_auto": ("✨ Auto · DeepSeek Flash", "✨ Авто · DeepSeek Flash"),
+    "em_fixed": ("Fixed emoji", "Один эмодзи для всех"),
+    "em_manual": ("Ask me each time", "Спрашивать каждый раз"),
+    "mode_saved": ("New stickers · {}", "Новые стикеры · {}"),
+    "emoji_settings": (
+        "New stickers · {}\nDefault {} · Change with /emoji 😎\n\nAuto sends small previews to DeepSeek Flash for 1–3 emoji. API charges may apply. Requests left today (UTC) · {}.\nYour own emoji takes priority. Telegram imports keep their emoji.",
+        "Новые стикеры · {}\nПо умолчанию {} · Изменить командой /emoji 😎\n\nВ режиме «Авто» бот отправляет миниатюры в DeepSeek Flash для подбора 1–3 эмодзи. Запросы к API платные. До конца суток по UTC осталось запросов · {}.\nТвой эмодзи важнее. При импорте из Telegram сохраняется исходный эмодзи.",
+    ),
+    "manual_prompt": ("Send one emoji for links without an emoji.", "Пришли один эмодзи для ссылок без эмодзи."),
+    "ai_pack": ("✨ AI emoji for this pack", "✨ ИИ-эмодзи для всего набора"),
+    "ai_confirm": ("Replace emoji", "Заменить эмодзи"),
+    "ai_warn": (
+        "Replace all emoji in «{}»?\nStickers · {}\n\nDeepSeek Flash will receive small previews and choose 1–3 emoji per sticker. Up to one paid request per sticker. Requests left today (UTC) · {}.\n\nSkipped stickers keep their emoji. Changes cannot be undone automatically.",
+        "Заменить все эмодзи в наборе «{}»?\nСтикеров · {}\n\nDeepSeek Flash получит миниатюры и подберёт по 1–3 эмодзи. До одного платного запроса на стикер. До конца суток по UTC осталось запросов · {}.\n\nПропущенные стикеры сохранят свои эмодзи. Автоматического отката нет.",
+    ),
+    "ai_progress": ("Checked {}/{} · Updated {}", "Проверено {}/{} · Обновлено {}"),
+    "ai_summary": ("«{}»\nUpdated {} · Skipped {}", "«{}»\nОбновлено {} · Пропущено {}"),
+    "ai_stopped": ("Stopped. Completed edits stay in place.", "Остановлено. Сделанные изменения сохранены."),
+    "ai_off": ("DeepSeek is not configured.", "У бота не настроен ключ DeepSeek."),
+    "ai_fallback": ("Used {} where AI failed.", "Где ИИ не справился, использован {}."),
+    "ai_auth": ("Check the DeepSeek API key and balance.", "Проверь ключ и баланс DeepSeek."),
+    "ai_invalid": ("Could not read the preview or emoji.", "Не удалось распознать миниатюру или эмодзи."),
+    "ai_no_frame": ("No Telegram preview available.", "У стикера нет миниатюры Telegram."),
+    "ai_network": ("DeepSeek is unavailable. Try later.", "DeepSeek недоступен. Попробуй позже."),
+    "ai_telegram": ("Telegram could not process a sticker. Try later.", "Telegram не смог обработать стикер. Попробуй позже."),
+    "ai_limit": ("Daily AI limit reached. Resets at 00:00 UTC.", "Лимит ИИ исчерпан до 00:00 UTC."),
     "tiktok": ("Import a TikTok comment", "Вложение из комментария TikTok"),
     "tt_prompt": (
         "In TikTok, press and hold a public comment with a sticker or photo, copy its link and send it here. You can add an emoji after the link.",
@@ -303,7 +361,7 @@ MESSAGES = {
     "start": ("Get started", "Начать работу"),
     "packs": ("Open or select a pack", "Открыть или выбрать набор"),
     "new": ("Create a sticker pack", "Начать новый набор"),
-    "emoji": ("Set the default emoji", "Изменить эмодзи по умолчанию"),
+    "emoji": ("Emoji settings and AI", "Настройки эмодзи и ИИ"),
     "mode": ("Adjust long animations", "Настроить длинные анимации"),
     "cancel": ("Cancel the current action", "Отменить действие"),
     "help": ("Examples and commands", "Примеры и команды"),
@@ -372,8 +430,8 @@ MESSAGES = {
     "preparing_many": ("Preparing stickers…", "Готовлю стикеры…"),
     "preparing": ("Preparing your sticker…", "Готовлю стикер…"),
     "stopping": (
-        "I’ll stop after this emote. Stickers I’ve already added will stay in the pack.",
-        "Остановлюсь после текущего смайла. Готовые стикеры сохранятся.",
+        "Stopping. Completed changes will stay in place.",
+        "Останавливаю. Сделанные изменения сохранятся.",
     ),
     "cancelled": ("Cancelled. You can send another link.", "Отменено. Можно прислать другую ссылку."),
     "denied": ("Access denied", "Нет доступа"),
@@ -392,8 +450,8 @@ MESSAGES = {
     "current": ("\n\nSelected pack — “{}”.", "\n\nВыбран набор «{}»."),
     "shared": ("\nEveryone shares the same sticker pack.", "\nВключён общий набор для всех участников."),
     "commands": (
-        "\n\n/new Name — create a pack\n/packs — switch packs\n/emoji 😄 — set the default emoji\n/mode — adjust animations\n/language — change language\n/cancel — cancel",
-        "\n\n/new Название — новый набор\n/packs — сменить набор\n/emoji 😄 — эмодзи по умолчанию\n/mode — анимации\n/language — сменить язык\n/cancel — отмена",
+        "\n\n/new Name — create a pack\n/packs — switch packs\n/emoji — emoji settings and AI\n/mode — adjust animations\n/language — change language\n/cancel — cancel",
+        "\n\n/new Название — новый набор\n/packs — сменить набор\n/emoji — настройки эмодзи и ИИ\n/mode — анимации\n/language — сменить язык\n/cancel — отмена",
     ),
     "busy": (
         "I’m processing the previous link. Wait for it to finish before sending another one.",

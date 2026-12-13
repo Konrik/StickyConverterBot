@@ -5,17 +5,19 @@ import hashlib
 import io
 import secrets
 from contextlib import suppress
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from aiogram import Bot
 from aiogram.exceptions import TelegramBadRequest, TelegramAPIError
 from aiogram.types import BufferedInputFile, InputSticker, Sticker
 from PIL import Image, ImageChops, ImageStat
 
+from .ai_emoji import Suggestions
+from .admin import added
 from .config import Config
 from .converter import convert_emote
 from .i18n import tr
-from .seventv import EmoteInfo, SevenTVClient
+from .seventv import EmoteInfo, SevenTVClient, SevenTVError
 from .storage import OwnerSettings, PackRecord, Storage
 
 
@@ -32,6 +34,7 @@ class Result:
     status: str
     long_mode: str | None = None
     file_id: str | None = None
+    ai_error: str = ""
 
 
 def sticker_format(item: Sticker):
@@ -56,8 +59,14 @@ class Library:
         self.username = username.lower()
         self.cfg = cfg
         self.db = db
+        self.ai = Suggestions(self)
         self.api = api
         self.conversions = asyncio.Semaphore(2)
+
+    def check_upload(self, uid, source):
+        error = self.db.upload_guard(uid, self.cfg, source)
+        if error:
+            raise SevenTVError(tr(error))
 
     def owner(self, user_id: int) -> OwnerSettings:
         return self.db.get_or_create_owner(
@@ -155,7 +164,7 @@ class Library:
         return self.cfg.pack_prefix[: 64 - len(suffix)].rstrip("_") + suffix
 
     async def add(
-        self, owner: OwnerSettings, target: Collection, source: EmoteInfo | str, emoji: str | None
+        self, owner: OwnerSettings, target: Collection, source: EmoteInfo | str, emoji: str | None, *, uid=None
     ) -> Result:
         """Caller serializes all mutations for one owner, including shared packs."""
         key = owner.owner_key
@@ -164,6 +173,8 @@ class Library:
         if existing:
             return Result(existing, "duplicate")
 
+        uid = uid or owner.owner_user_id
+        self.check_upload(uid, "7tv")
         info = await self.api.fetch_emote(source) if isinstance(source, str) else source
         if info.id != source_id:
             existing = self.db.find_emote(key, target.key, info.id)
@@ -178,27 +189,37 @@ class Library:
                 ffmpeg_path=self.cfg.ffmpeg_path,
                 anim_mode=owner.long_anim_mode,
             )
+        symbols, ai_error = [], ""
+        if not emoji and uid and self.db.emoji_mode(uid) == "auto":
+            symbols, ai_error = await self.ai.suggest(uid, raw=media.data, video=media.format == "video")
         uploaded = await self.bot.upload_sticker_file(
             user_id=owner.owner_user_id,
             sticker_format=media.format,
             sticker=BufferedInputFile(media.data, filename=media.filename),
         )
-        return await self.put(
+        result = await self.put(
             owner,
             target,
             uploaded,
             media.format,
-            emoji or owner.default_emoji,
+            emoji or symbols or owner.default_emoji,
             info.id,
             info.name,
             media.anim_mode if media.was_long else None,
+            actor=uid, channel="7tv",
         )
+        return replace(result, ai_error=ai_error)
 
     async def put(
-        self, owner, target, source, fmt, symbol, source_id, source_name, long_mode=None, *, exclude=None
+        self, owner, target, source, fmt, symbol, source_id, source_name, long_mode=None, *,
+        exclude=None, actor=None, channel="telegram"
     ):
+        actor = actor or owner.owner_user_id
+        if not exclude:
+            self.check_upload(actor, channel)
         key = owner.owner_key
-        sticker = InputSticker(sticker=source.file_id, format=fmt, emoji_list=[symbol])
+        symbols = symbol if isinstance(symbol, list) else [symbol]
+        sticker = InputSticker(sticker=source.file_id, format=fmt, emoji_list=symbols)
         parts = self.parts(owner, target)
         pack = None
         for last in parts:
@@ -244,6 +265,9 @@ class Library:
                 self.db.set_active_pack(key, pack.id)
             status = "added"
 
+        if not exclude:
+            self.db.upload(actor, channel)
+            added(pack, status == "created")
         record = self.db.add_sticker_record(
             owner_key=key,
             pack_name=pack.name,
@@ -254,7 +278,7 @@ class Library:
             animated=fmt != "static",
             was_long=bool(long_mode),
             anim_mode=long_mode or "speedup",
-            emoji=symbol,
+            emoji=symbols[0],
         )
         actual = None
         with suppress(TelegramAPIError):

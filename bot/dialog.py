@@ -22,6 +22,8 @@ from aiogram.types import (
     User,
 )
 
+from . import admin
+from .panel import Panel
 from .converter import ConversionError
 from .i18n import tr, use_language
 from .packs import Collection, Library
@@ -31,7 +33,7 @@ from .storage import OwnerSettings, PackRecord
 log = logging.getLogger(__name__)
 
 
-def commands() -> list[BotCommand]:
+def commands(is_admin=False) -> list[BotCommand]:
     return [
         BotCommand(command=cmd, description=tr(cmd))
         for cmd in (
@@ -46,6 +48,7 @@ def commands() -> list[BotCommand]:
             "mode",
             "cancel",
             "help",
+            *(("admin",) if is_admin else ()),
         )
     ]
 
@@ -123,9 +126,12 @@ class Dialog:
         from .studio import Studio
 
         self.lib = library
+        self.panel = Panel(library)
+        self.bursts = {}
         self.studio = Studio(self)
         self.locks = WeakValueDictionary()
         self.jobs: dict[str, Job] = {}
+        self.manual_links = {}
         self.drafts: dict[int, Collection] = {}
         self.naming: dict[int, Naming] = {}
         self.router = Router()
@@ -223,6 +229,9 @@ class Dialog:
         )
 
     async def add_links(self, msg: Message, uid: int, owner: OwnerSettings, links):
+        if self.lib.db.emoji_mode(uid) == "manual" and any(not e for _, e in links):
+            self.manual_links[uid] = (time.monotonic() + 1800, links)
+            return await msg.answer(tr("manual_prompt"), reply_markup=cancel_button())
         key = owner.owner_key
         self.jobs[key] = Job(uid)
         try:
@@ -233,6 +242,7 @@ class Dialog:
             self.jobs.pop(key, None)
 
     async def cancel(self, msg: Message, uid: int):
+        self.manual_links.pop(uid, None)
         job = self.jobs.get(self.lib.cfg.owner_key_for(uid))
         if job and job.user_id == uid:
             job.stopped = True
@@ -268,18 +278,59 @@ class Dialog:
         uid = event.from_user.id
         msg = event.message if isinstance(event, CallbackQuery) else event
         key = self.lib.cfg.owner_key_for(uid)
+        db, cfg = self.lib.db, self.lib.cfg
+        if not isinstance(msg, Message) or msg.chat.id != uid:
+            return
+        if not cfg.is_user_allowed(uid):
+            return await handler(event, *args)
+        denied = db.denial(uid, cfg)
+        if denied:
+            if isinstance(event, CallbackQuery):
+                return await event.answer(tr(denied), show_alert=True)
+            return await msg.answer(tr(denied))
+        counts = Counter()
+        if db.visit(event.from_user):
+            counts["new"] += 1
+        now = time.monotonic()
+        start, amount = self.bursts.get(uid,(now,0))
+        if now-start>=60:
+            start,amount = now,0
+        self.bursts[uid] = (start,amount+1)
+        if amount==19:
+            counts["burst"] += 1
+        if len(self.bursts)>1000:
+            self.bursts = {k:v for k,v in self.bursts.items() if now-v[0]<60}
+        counter_token = admin.counters.set(counts)
         lock = self.locks.setdefault(key, asyncio.Lock())
+        events = {}
+        token = admin.activity.set(events)
         try:
             if (
                 getattr(event, "data", None) == "cancel" or getattr(event, "text", "") == "/cancel"
             ) and key in self.jobs:
                 return await handler(event, *args)
             async with lock:
+                # Another operation may have blocked the user while this update waited.
+                if db.denial(uid, cfg):
+                    return
                 self.studio.expire()
                 await handler(event, *args)
         except (SevenTVError, ConversionError, TelegramAPIError) as exc:
+            if isinstance(exc, ConversionError):
+                counts["errors"] += 1
             if isinstance(msg, Message):
+                if isinstance(exc, TelegramBadRequest) and "message is not modified" in exc.message.lower():
+                    return
                 await msg.answer(reason(exc))
+        finally:
+            admin.activity.reset(token)
+            started = (isinstance(event, Message) and bool((event.text or "").strip())
+                       and event.text.split(maxsplit=1)[0].split("@")[0].lower() == "/start"
+                       and self.lib.cfg.is_user_allowed(uid))
+            admin.counters.reset(counter_token)
+            if started:
+                counts["starts"] += 1
+            await admin.notify(self.lib, event.from_user, counts, events)
 
     async def button(self, call: CallbackQuery):
         with use_language(self.lib.db.get_language(call.from_user.id)):
@@ -291,6 +342,11 @@ class Dialog:
             await call.answer(tr("denied"), show_alert=True)
             return
         action, _, value = (call.data or "").partition(":")
+        if action == "admin":
+            if uid != self.lib.cfg.admin_user_id:
+                return await call.answer(tr("denied"), show_alert=True)
+            await call.answer()
+            return await self.panel.handle(msg, call.from_user, value)
         owner = self.lib.owner(uid)
         if action == "lang" and value in ("en", "ru"):
             self.lib.db.set_language(uid, value)
@@ -299,7 +355,8 @@ class Dialog:
                 with suppress(TelegramAPIError):
                     await msg.edit_text(tr("language_set"))
                 with suppress(TelegramAPIError):
-                    await self.lib.bot.set_my_commands(commands(), scope=BotCommandScopeChat(chat_id=uid))
+                    await self.lib.bot.set_my_commands(commands(uid == self.lib.cfg.admin_user_id),
+                                                       scope=BotCommandScopeChat(chat_id=uid))
                 await self.welcome(msg, call.from_user, owner)
             return
         if action != "cancel" and owner.owner_key in self.jobs:
@@ -313,6 +370,14 @@ class Dialog:
             await self.cancel(msg, uid)
             with suppress(TelegramAPIError):
                 await msg.edit_reply_markup(reply_markup=None)
+        elif action == "em" and value in ("auto", "fixed", "manual"):
+            if value == "auto" and self.lib.db.setting("disable_ai"):
+                return await msg.answer(tr("ai_disabled"))
+            if value == "auto" and not self.lib.cfg.deepseek_key:
+                return await msg.answer(tr("ai_off"))
+            self.lib.db.set_emoji_mode(uid, value)
+            self.manual_links.pop(uid, None)
+            await msg.edit_text(tr("mode_saved", tr("em_" + value)))
         elif action == "tiktok":
             await msg.answer(tr("tt_prompt"))
         elif action in {"file", "tg", "card", "hide", "hidden", "restore", "x"}:
@@ -361,6 +426,9 @@ class Dialog:
         if not self.lib.cfg.is_user_allowed(uid):
             await msg.answer(tr("restricted", uid))
             return
+        if await self.panel.input(msg):
+            return
+        pending = self.manual_links.pop(uid, None)
         if msg.photo or msg.document or msg.animation or msg.video or msg.sticker:
             return await self.studio.receive(msg, self.lib.owner(uid))
         text = (msg.text or msg.caption or "").strip()
@@ -370,6 +438,10 @@ class Dialog:
         parts = text.split(maxsplit=1)
         cmd = parts[0].lower().split("@")[0] if parts else ""
         arg = parts[1].strip() if len(parts) == 2 else ""
+        if cmd == "/admin":
+            if uid != self.lib.cfg.admin_user_id or msg.chat.id != uid:
+                return await msg.answer(tr("denied"))
+            return await self.panel.handle(msg,msg.from_user,edit=False)
         if cmd == "/language" or (cmd == "/start" and language is None):
             return await choose_language(msg)
         owner = self.lib.owner(uid)
@@ -392,6 +464,13 @@ class Dialog:
             if arg:
                 return await self.name_pack(msg, msg.from_user, owner, arg)
             return await self.ask_name(msg, msg.from_user)
+        if cmd == "/emoji" and not arg:
+            db = self.lib.db
+            return await msg.answer(
+                tr("emoji_settings", tr("em_" + db.emoji_mode(uid)), owner.default_emoji,
+                   db.ai_remaining(uid, db.limits(uid,self.lib.cfg)[0])),
+                reply_markup=keyboard(*[[btn(tr("em_" + m), "em:" + m)] for m in ("auto", "fixed", "manual")]),
+            )
         if cmd in ("/mode", "/emoji") and uid != owner.owner_user_id:
             await msg.answer(tr("owner_only"))
             return
@@ -409,11 +488,14 @@ class Dialog:
                 await msg.answer(tr("emoji_prompt", owner.default_emoji))
                 return
             self.lib.db.update_owner_settings(key, default_emoji=arg)
+            self.lib.db.set_emoji_mode(uid, "fixed")
             await msg.answer(tr("emoji_set", arg))
             return
 
         if await self.studio.text(msg, owner, text):
             return
+        if pending and emoji.is_emoji(text) and pending[0] > time.monotonic():
+            return await self.add_links(msg, uid, owner, [(s, e or text) for s, e in pending[1]])
         links = extract_emote_requests(text)
         sets = SET_URL_RE.findall(text)
         first = uid not in self.drafts and not self.lib.db.get_active_pack(key)
@@ -439,6 +521,7 @@ class Dialog:
     async def import_set(
         self, msg: Message, uid: int, owner: OwnerSettings, set_id: str, confirmed: bool
     ):
+        self.lib.check_upload(uid, "7tv")
         key = owner.owner_key
         self.jobs[key] = Job(uid)
         try:
@@ -486,6 +569,7 @@ class Dialog:
         counts = Counter()
         packs = {}
         failures = []
+        ai_error = ""
         long_mode = None
         total = len(entries)
         last_update = 0
@@ -500,8 +584,13 @@ class Dialog:
                     )
                 last_update = time.monotonic()
             try:
-                result = await self.lib.add(owner, target, source, symbol)
+                result = await self.lib.add(owner, target, source, symbol, uid=job.user_id)
             except Exception as exc:
+                if isinstance(exc, ConversionError):
+                    admin.count_event("errors")
+                if self.lib.db.upload_guard(job.user_id,self.lib.cfg,"7tv"):
+                    failures.append(reason(exc))
+                    break
                 log.warning("Ошибка обработки %s (%s)", index + 1, type(exc).__name__)
                 name = source.name if isinstance(source, EmoteInfo) else tr("link", index + 1)
                 failures.append(f"{name} — {reason(exc)}")
@@ -510,6 +599,7 @@ class Dialog:
                 continue
             self.drafts.pop(job.user_id, None)
             counts[result.status] += 1
+            ai_error = result.ai_error or ai_error
             packs[result.pack.name] = result.pack
             if result.file_id:
                 if total > 1 and isinstance(source, str):
@@ -543,6 +633,8 @@ class Dialog:
             )
             if failures:
                 text += "\n" + "\n".join(failures[:3]) + tr("resend")
+        if ai_error:
+            text += "\n" + tr(ai_error) + " " + tr("ai_fallback", owner.default_emoji)
         rows = [[open_pack(p)] for p in list(packs.values())[:6]]
         if len(packs) > 6:
             text += tr("more")

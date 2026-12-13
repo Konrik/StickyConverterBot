@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import os
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from dotenv import load_dotenv
@@ -45,6 +45,9 @@ class Config:
     shared_pack_mode: bool
     ffmpeg_path: str
     db_path: Path
+    deepseek_key: str = field(default="", repr=False)
+    ai_daily_limit: int = 150
+    admin_user_id: int | None = None
 
     def owner_key_for(self, user_id: int) -> str:
         return "shared" if self.shared_pack_mode else str(user_id)
@@ -73,6 +76,17 @@ def load_config(env_path: str | Path | None = None) -> Config:
     pack_title = (os.getenv("DEFAULT_PACK_TITLE") or "7TV Stickers").strip()[:50] or "7TV Stickers"
     db_path = Path(os.getenv("DB_PATH") or "data/bot.db")
 
+    try:
+        daily = int(os.getenv("DEEPSEEK_DAILY_LIMIT") or "150")
+        if daily < 0:
+            raise ValueError
+    except ValueError:
+        raise RuntimeError("Укажите в DEEPSEEK_DAILY_LIMIT целое число от 0.") from None
+
+    admin = (os.getenv("ADMIN_USER_ID") or "").strip()
+    if admin and (not admin.isdecimal() or len(admin) > 16 or not 0 < int(admin) < 2**52):
+        raise RuntimeError("В ADMIN_USER_ID укажите один числовой Telegram ID или оставьте поле пустым.")
+
     return Config(
         bot_token=bot_token,
         allowed_user_ids=_parse_user_ids(os.getenv("ALLOWED_USER_IDS")),
@@ -83,4 +97,7 @@ def load_config(env_path: str | Path | None = None) -> Config:
         shared_pack_mode=_parse_bool(os.getenv("SHARED_PACK_MODE"), default=False),
         ffmpeg_path=(os.getenv("FFMPEG_PATH") or "ffmpeg").strip() or "ffmpeg",
         db_path=db_path,
+        deepseek_key=(os.getenv("DEEPSEEK_API_KEY") or "").strip(),
+        ai_daily_limit=daily,
+        admin_user_id=int(admin) if admin else None,
     )

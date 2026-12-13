@@ -340,6 +340,260 @@ class BotTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.calls("addStickerToSet")[0].sticker.emoji_list, ["❤️"])
         self.assertEqual(self.lib.owner(1).long_anim_mode, "trim")
 
+    async def test_admin_navigation(self):
+        from bot.dialog import commands
+        self.assertNotIn("admin", [c.command for c in commands()])
+        self.assertIn("admin", [c.command for c in commands(True)])
+        self.assertNotIn("usage", [c.command for c in commands(True)])
+        self.lib.cfg = replace(self.lib.cfg, admin_user_id=1)
+        await self.send("/admin", uid=2, username="Someone")
+        self.assertNotIn("Sticky", self.sent[-1].text)
+        await self.send("admin:switch:maintenance:1", uid=2, button=True,username="Someone")
+        self.assertFalse(self.db.setting("maintenance"))
+        await self.send("/admin")
+        for screen in ("stats", "journal", "alerts", "usage", "settings", "users"):
+            await self.tap(screen)
+            await self.tap("home")
+        await self.tap("users")
+        await self.tap("find")
+        await self.send("@someone")
+        self.assertIn("Someone", self.sent[-1].text)
+        await self.send("admin:person:2:vip:1", button=True)
+        self.assertEqual(self.db.limits(2,self.lib.cfg)[0],450)
+        await self.send("admin:ask:ai:2", button=True)
+        await self.send("7")
+        self.assertEqual(self.db.limits(2,self.lib.cfg)[0],7)
+        await self.send("admin:person:2:blocked:1", button=True)
+        await self.send("/new Test",uid=2)
+        self.assertNotIn(2,self.dialog.drafts)
+        await self.send("admin:person:2:blocked:0", button=True)
+        await self.send("admin:switch:maintenance:1",button=True)
+        await self.send("/new Test",uid=2)
+        self.assertIn("Maintenance",self.sent[-1].text)
+        await self.send("admin:switch:maintenance:0",button=True)
+        await self.send("/new Test",uid=2)
+        self.assertIn(2,self.dialog.drafts)
+
+    async def test_admin_broadcast_once(self):
+        self.lib.cfg = replace(self.lib.cfg, admin_user_id=1)
+        await self.send("/start",uid=2)
+        await self.send("/start",uid=3)
+        await self.send("/admin")
+        await self.tap("broadcast")
+        await self.send("News")
+        confirm = self.sent[-1].reply_markup.inline_keyboard[0][0].callback_data
+        await self.send(confirm,uid=2,button=True)
+        self.assertIsNone(self.dialog.panel.task)
+        self.db.edit_person(3,"blocked",1)
+        await self.send(confirm,button=True)
+        await self.dialog.panel.task
+        await self.send(confirm,button=True)
+        self.assertEqual([m.chat_id for m in self.calls("sendMessage") if m.text=="News"],[2])
+
+    async def test_admin_restrictions(self):
+        self.lib.cfg = replace(self.lib.cfg, admin_user_id=1, deepseek_key="test")
+        await self.send("admin:ask:sticker_limit",button=True)
+        await self.send("1")
+        await self.send("/new Test",uid=2)
+        await self.send("admin:switch:7tv:0",button=True)
+        await self.send(URL+A,uid=2)
+        self.api.fetch_emote.assert_not_called()
+        await self.send("admin:switch:7tv:1",button=True)
+        await self.send("admin:switch:ai:0",button=True)
+        self.db.set_emoji_mode(2,"auto")
+        self.lib.ai.request=AsyncMock()
+        await self.send(f"{URL}{A} {URL}{B}",uid=2)
+        self.lib.ai.request.assert_not_awaited()
+        self.assertEqual(self.db.uploaded(2),1)
+        self.assertEqual(self.db.scalar("SELECT amount FROM uploads WHERE source='7tv'"),1)
+        self.assertFalse(self.calls("addStickerToSet"))
+        await self.send("admin:user:2",button=True)
+        self.assertIn("addstickers",self.sent[-1].reply_markup.inline_keyboard[0][0].url)
+
+    async def test_admin_balance_alert(self):
+        from bot.admin import watch_balance
+        self.lib.cfg=replace(self.lib.cfg,admin_user_id=1,deepseek_key="test")
+        self.db.set_setting("alert_1_low",1)
+        with patch("bot.admin.balance", new=AsyncMock(return_value="0.50 USD")), patch(
+                "bot.admin.asyncio.sleep", new=AsyncMock(side_effect=[None,asyncio.CancelledError])):
+            with self.assertRaises(asyncio.CancelledError):
+                await watch_balance(self.lib)
+        self.assertEqual(len([m for m in self.calls("sendMessage") if "0.50 USD" in m.text]),1)
+
+    async def test_private_dashboard(self):
+        import httpx
+        self.lib.cfg = replace(self.lib.cfg, admin_user_id=1, deepseek_key="test-key")
+        self.db.set_language(1, "ru")
+        response = httpx.Response(200, request=httpx.Request("GET", "https://example.org"),
+                                  json={"balance_infos":[{"currency":"USD","total_balance":"8.14"}]})
+        with patch("bot.admin.httpx.AsyncClient.get", new=AsyncMock(return_value=response)) as get:
+            await self.send("/usage", uid=2)
+            await self.send("admin:starts:1", uid=2, button=True)
+            self.assertFalse(self.db.alerts(1)["starts"])
+            get.assert_not_awaited()
+            await self.send("/admin")
+            await self.tap("usage")
+            get.assert_awaited_once()
+            self.assertIn("8.14 USD", self.sent[-1].text)
+            self.assertIn("Сегодня", self.sent[-1].text)
+            self.assertNotIn("test-key", self.sent[-1].text)
+            await self.send("admin:starts:1", button=True)
+            self.assertTrue(Storage(self.lib.cfg.db_path).alerts(1)["starts"])
+            get.assert_awaited_once()
+
+    async def test_activity(self):
+        self.lib.cfg = replace(self.lib.cfg, admin_user_id=2)
+        self.db.set_language(2, "ru")
+        def alerts():
+            return [m.text for m in self.calls("sendMessage") if m.chat_id == 2]
+        await self.send("/start")
+        self.assertFalse(alerts())
+        await self.send("admin:starts:1", uid=2, button=True)
+        await self.send("/start", username="Someone")
+        self.assertIn("https://t.me/Someone", alerts()[0])
+        await self.send("admin:starts:0", uid=2, button=True)
+        await self.send("admin:stickers:1", uid=2, button=True)
+        await self.send("/start")
+        await self.send("/new A & B")
+        await self.send(f"{URL}{A} {URL}{B}")
+        self.assertEqual(len(alerts()), 2)
+        self.assertIn("Новый набор", alerts()[-1])
+        self.assertIn("A &amp; B", alerts()[-1])
+        self.assertIn("tg://user?id=1", alerts()[-1])
+        self.assertIn("+2", alerts()[-1])
+        self.assertIn("https://t.me/addstickers/", alerts()[-1])
+        await self.send(URL + A)
+        self.assertEqual(len(alerts()), 2)
+        await self.photo()
+        await self.tap("go")
+        self.assertEqual(len(alerts()), 3)
+        await self.send("admin:stickers:0", uid=2, button=True)
+        await self.photo("b")
+        await self.tap("go")
+        self.assertEqual(len(alerts()), 3)
+
+    async def test_usage_migration_and_windows(self):
+        with self.db._connect() as conn:
+            conn.execute("INSERT INTO emoji_usage VALUES(1,date('now'),4)")
+            conn.execute("INSERT INTO emoji_usage VALUES(2,date('now','-1 day'),3)")
+            conn.execute("INSERT INTO emoji_usage VALUES(3,date('now','-7 days'),2)")
+        db = Storage(self.lib.cfg.db_path)
+        self.assertFalse(db.reserve_ai(1,4))
+        day = db.reserve_ai(2,4)
+        db.ai_result(2, day, tokens=74, failed=True)
+        db.ai_result(2, cached=True)
+        rows = Storage(self.lib.cfg.db_path).usage()
+        self.assertEqual(tuple(rows[0]), (5,74,1,1,2))
+        self.assertEqual([r[0] for r in rows], [5,3,8,10])
+
+    async def test_ai_auto(self):
+        await self.send("/new Test")
+        await self.send("/emoji")
+        await self.tap("auto")
+        self.assertEqual(self.db.emoji_mode(1), "fixed")
+        self.lib.cfg = replace(self.lib.cfg, deepseek_key="test")
+        self.lib.ai.request = AsyncMock(return_value=("😂 😂 😆", {"total_tokens":123}))
+        await self.send("/emoji")
+        await self.tap("auto")
+        await self.send(URL + A)
+        await self.send(URL + B + " ❤️")
+        self.assertEqual(self.calls("createNewStickerSet")[0].stickers[0].emoji_list, ["😂", "😆"])
+        self.assertEqual(self.calls("addStickerToSet")[0].sticker.emoji_list, ["❤️"])
+        self.lib.ai.request.assert_awaited_once()
+        self.assertEqual(self.db.ai_remaining(1, 150), 149)
+        self.assertEqual(tuple(self.db.usage()[0]), (1,123,0,0,1))
+        self.assertEqual(self.db.emoji_mode(2), "fixed")
+
+    async def test_ai_preview_request(self):
+        import httpx
+        self.lib.cfg = replace(self.lib.cfg, deepseek_key="test")
+        await self.send("/new Test")
+        await self.send("em:auto", button=True)
+        self.files["sample"] = self.api.download_emote_bytes.return_value[0]
+        response = httpx.Response(200, request=httpx.Request("POST", "https://example.org"),
+                                  json={"choices":[{"message":{"content":"😆 😂"}}],
+                                        "usage":{"prompt_tokens":120,"completion_tokens":9,"total_tokens":129}})
+        with patch("bot.ai_emoji.httpx.AsyncClient.post", new=AsyncMock(return_value=response)) as post:
+            await self.media(photo=[dict(file_id="sample", file_unique_id="sample", width=64, height=32)])
+            body = post.call_args.kwargs["json"]
+            self.assertEqual(body["model"], "deepseek-flash")
+            self.assertTrue(body["messages"][0]["content"][1]["image_url"]["url"].startswith("data:image/jpeg;base64,"))
+            self.assertIn("😆 😂", self.sent[-1].text)
+            self.assertGreater(self.db.ai_cost(1,1),0)
+            await self.tap("emoji")
+            await self.send("😎")
+            await self.tap("go")
+            self.assertEqual(self.calls("createNewStickerSet")[0].stickers[0].emoji_list, ["😎"])
+            post.assert_awaited_once()
+
+    async def test_ai_7tv_fallback(self):
+        self.lib.cfg = replace(self.lib.cfg, deepseek_key="test")
+        self.lib.ai.request = AsyncMock(return_value=("unexpected answer", {"total_tokens":42}))
+        await self.send("/new Test")
+        await self.send("em:auto", button=True)
+        await self.send(URL + A)
+        self.assertEqual(self.calls("createNewStickerSet")[0].stickers[0].emoji_list, [self.lib.owner(1).default_emoji])
+        self.assertIn("where AI failed", self.calls("editMessageText")[-1].text)
+
+    async def test_manual_links(self):
+        await self.send("/new Test")
+        await self.send("/emoji")
+        await self.tap("manual")
+        await self.send(URL + A)
+        self.assertFalse(self.calls("createNewStickerSet"))
+        await self.send("😂")
+        self.assertEqual(self.calls("createNewStickerSet")[0].stickers[0].emoji_list, ["😂"])
+
+    async def test_ai_pack(self):
+        self.lib.cfg = replace(self.lib.cfg, deepseek_key="test", ai_daily_limit=1)
+        self.lib.ai.request = AsyncMock(return_value=("😂 😆", {"total_tokens":77}))
+        await self.send("/new Test")
+        for name in ("a", "b"):
+            await self.photo(name)
+            await self.tap("go")
+        await self.send("card:1", button=True)
+        await self.tap("ai_pack")
+        confirm = self.button_for("ai_apply")
+        await self.send(confirm, uid=2, button=True)
+        self.lib.ai.request.assert_not_awaited()
+        await self.send(confirm, button=True)
+        await self.send(confirm, button=True)
+        self.assertEqual(len(self.calls("setStickerEmojiList")), 1)
+        self.assertEqual(self.calls("setStickerEmojiList")[0].emoji_list, ["😂", "😆"])
+        await self.send("card:1", button=True)
+        await self.tap("ai_pack")
+        await self.tap("ai_apply")
+        self.assertEqual(len(self.calls("setStickerEmojiList")), 2)
+        self.lib.ai.request.assert_awaited_once()
+        self.assertEqual(self.db.ai_remaining(1, 1), 0)
+        self.assertEqual(tuple(self.db.usage()[0]), (1,77,0,1,1))
+
+    async def test_ai_pack_changed_invalid_cancel(self):
+        self.lib.cfg = replace(self.lib.cfg, deepseek_key="test")
+        self.lib.ai.request = AsyncMock(return_value=("not emoji", {"total_tokens":44}))
+        await self.send("/new Test")
+        await self.photo()
+        await self.tap("go")
+        await self.send("card:1", button=True)
+        await self.tap("ai_pack")
+        pack = next(iter(self.sets.values()))
+        pack.stickers[0] = pack.stickers[0].model_copy(update={"emoji":"😅"})
+        await self.tap("ai_apply")
+        self.lib.ai.request.assert_not_awaited()
+        await self.send("card:1", button=True)
+        await self.tap("ai_pack")
+        await self.tap("ai_apply")
+        self.lib.ai.request.assert_awaited_once()
+        async def stop(image):
+            await self.send("/cancel")
+            return "😄", {"total_tokens":10}
+        self.lib.ai.request.side_effect = stop
+        await self.send("card:1", button=True)
+        await self.tap("ai_pack")
+        await self.tap("ai_apply")
+        self.assertFalse(self.calls("setStickerEmojiList"))
+        self.assertEqual(self.lib.ai.request.await_count, 2)
+
     async def test_cancel_draft(self):
         await self.send("/new Skip")
         await self.send("cancel", button=True)

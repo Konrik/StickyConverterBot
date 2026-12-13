@@ -1,3 +1,9 @@
+## Unreleased
+
+- Add opt-in DeepSeek Flash emoji suggestions and confirmed pack-wide replacement.
+- Add a private `/admin` panel with usage estimates, activity reports, user controls, quotas, alerts, diagnostics and confirmed broadcasts.
+- Back up `data/bot.db` before startup. New settings are optional and documented in `.env.example`.
+
 ## StickyConverterBot 2.0.0
 
 Sticky now creates and manages Telegram sticker packs directly. Choose English or Russian with /start, name your pack and send a 7TV emote link. The bot sends the finished sticker back to your chat.

@@ -9,12 +9,15 @@ from pathlib import Path
 from PIL import Image
 
 from bot.media import convert_file
+from bot.ai_emoji import preview
 from bot.converter import ConversionError
 
 
 @unittest.skipUnless(shutil.which("ffmpeg") and shutil.which("ffprobe"), "FFmpeg suite missing")
 class MediaTests(unittest.TestCase):
     def assert_video(self, result, duration):
+        with Image.open(io.BytesIO(preview(result.data, True, "ffmpeg"))) as frame:
+            self.assertEqual(frame.size, (480, 160))
         self.assertEqual(result.format, "video")
         self.assertLessEqual(len(result.data), 256 * 1024)
         self.assertAlmostEqual(result.final_duration, duration, delta=0.1)
