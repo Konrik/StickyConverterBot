@@ -1,0 +1,3 @@
+-r requirements.txt
+aiohttp-socks>=0.9
+httpx[socks]>=0.28

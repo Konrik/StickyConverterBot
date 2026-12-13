@@ -5,11 +5,14 @@ import logging
 import os
 import re
 import shutil
+import socket
 import sys
 from getpass import getpass
 from pathlib import Path
 
 from aiogram import Bot, Dispatcher
+from aiogram.client.session.aiohttp import AiohttpSession
+from aiogram.methods import GetUpdates
 from aiogram.exceptions import TelegramAPIError, TelegramNetworkError, TelegramNotFound, TelegramUnauthorizedError
 from aiogram.types import BotCommandScopeChat, ErrorEvent
 from dotenv import dotenv_values, set_key
@@ -51,6 +54,17 @@ async def on_error(event: ErrorEvent):
     logging.error("Ошибка обработки сообщения (%s)", type(event.exception).__name__)
 
 
+async def notify_ready(make_request, bot, method):
+    """Only declare a systemd service ready once Telegram accepts polling."""
+    result = await make_request(bot, method)
+    if isinstance(method, GetUpdates) and (address := os.environ.get("NOTIFY_SOCKET")):
+        with socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM) as sock:
+            sock.connect("\0" + address[1:] if address.startswith("@") else address)
+            sock.sendall(b"READY=1")
+        os.environ.pop("NOTIFY_SOCKET", None)
+    return result
+
+
 async def run(interactive: bool):
     token = os.environ.get("BOT_TOKEN") or dotenv_values(ENV, encoding="utf-8-sig").get("BOT_TOKEN") or os.getenv("TELEGRAM_BOT_TOKEN") or ""
     save = False
@@ -60,7 +74,10 @@ async def run(interactive: bool):
                 raise RuntimeError("Укажите BOT_TOKEN в .env или запустите run.bat.")
             token = ask_token()
             save = True
-        async with Bot(token) as bot:
+        proxy = os.getenv("TG_PROXY")
+        async with Bot(token, session=AiohttpSession(proxy=proxy) if proxy else None) as bot:
+            if sys.platform == "linux" and os.environ.get("NOTIFY_SOCKET"):
+                bot.session.middleware.register(notify_ready)
             try:
                 me = await bot.get_me()
             except (TelegramUnauthorizedError, TelegramNotFound):

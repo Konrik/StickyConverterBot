@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import os
 import re
 from dataclasses import dataclass
 
@@ -146,6 +147,7 @@ def _parse_emote_payload(data: dict) -> EmoteInfo:
 class SevenTVClient:
     def __init__(self, timeout: float = 20.0) -> None:
         self._client = httpx.AsyncClient(
+            proxy=os.getenv("TG_PROXY") or None,
             timeout=timeout,
             follow_redirects=False,
             headers={"User-Agent": f"StickyConverterBot/{__version__}"},

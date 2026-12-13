@@ -1,6 +1,7 @@
 """Private admin screens and confirmations."""
 
 import asyncio
+import os
 import re
 from decimal import Decimal
 import secrets
@@ -97,6 +98,8 @@ class Panel:
     def home(self):
         db = self.db
         unit = currency(db)
+        revision = os.getenv("STICKY_REVISION", "")[:8]
+        build = f" · {revision}" if revision else ""
         age = time.monotonic() - self.since
         age = f"{int(age//86400)}{L('d','д')} {int(age//3600%24):02}:{int(age//60%60):02}:{int(age%60):02}"
         users, new, packs, created, stickers, added = db.totals()
@@ -106,7 +109,7 @@ class Panel:
             else L("🟢 Online", "🟢 В сети")
         )
         text = (
-            f"🛡 Sticky {__version__} · {tr('admin')}\n{status} · {age}\n\n"
+            f"🛡 Sticky {__version__}{build} · {tr('admin')}\n{status} · {age}\n\n"
             + L("Totals · today (UTC)", "Всего · сегодня (UTC)")
             + f"\n👥 {L('Users','Пользователи')}  {users}  (+{new})"
             f"\n📦 {L('Packs','Наборы')}  {packs}  (+{created})"
@@ -303,7 +306,7 @@ class Panel:
     async def health(self):
         async def probe(url):
             try:
-                async with httpx.AsyncClient(timeout=5) as client:
+                async with httpx.AsyncClient(timeout=5, proxy=os.getenv("TG_PROXY") or None) as client:
                     res = await client.get(url)
                     return f"HTTP {res.status_code}"
             except httpx.HTTPError:

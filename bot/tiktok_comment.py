@@ -1,5 +1,6 @@
 """Adapted from the supplied tiktok_comment.py. No shared output files."""
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -40,9 +41,11 @@ def get(url, deadline, head=False, media=False):
     curl = shutil.which("curl.exe") or shutil.which("curl")
     if not curl:
         raise TikTokError("tt_curl")
+    proxy = os.getenv("TG_PROXY")
+    route = ["--proxy", proxy.replace("socks5://", "socks5h://")] if proxy else []
     try:
         return subprocess.check_output(
-            [curl, "-q", "-g", "-fsS", "--proto", "=https", "--max-time", str(min(15, remaining)),
+            [curl, "-q", *route, "-g", "-fsS", "--proto", "=https", "--max-time", str(min(15, remaining)),
              "--max-filesize", str(FILE_LIMIT if media else 4*1024*1024),
              *(["-I"] if head else []), "--", url],
             stderr=subprocess.DEVNULL, timeout=min(16, remaining+1))
