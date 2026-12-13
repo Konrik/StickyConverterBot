@@ -1,31 +1,115 @@
+from __future__ import annotations
+
+import asyncio
 import logging
-import config
-from aiogram import Bot, Dispatcher, executor, types
-from aiogram.contrib.middlewares.logging import LoggingMiddleware
-from handlers import setup_handlers
+import os
+import re
+import shutil
+import sys
+from getpass import getpass
 from pathlib import Path
 
-logging.basicConfig(level=logging.INFO, format='%(asctime)s - %(name)s - %(levelname)s - %(message)s')
-logger = logging.getLogger(__name__)
+from aiogram import Bot, Dispatcher
+from aiogram.exceptions import TelegramAPIError, TelegramNetworkError, TelegramNotFound, TelegramUnauthorizedError
+from aiogram.types import ErrorEvent
+from dotenv import dotenv_values, set_key
 
-file_handler = logging.FileHandler(config.LOG_FILE)
-file_handler.setLevel(logging.INFO)
-file_handler.setFormatter(logging.Formatter('%(asctime)s - %(name)s - %(levelname)s - %(message)s'))
-logger.addHandler(file_handler)
+from bot.config import load_config
+from bot.dialog import COMMANDS, Dialog
+from bot.packs import Library
+from bot.seventv import SevenTVClient
+from bot.storage import Storage
 
-console_handler = logging.StreamHandler()
-console_handler.setLevel(logging.INFO)
-console_handler.setFormatter(logging.Formatter('%(asctime)s - %(name)s - %(levelname)s - %(message)s'))
-logger.addHandler(console_handler)
+ROOT = Path(__file__).resolve().parent
+ENV = ROOT / ".env"
 
-Path(config.TMP_DIR).mkdir(exist_ok=True)
 
-bot = Bot(token=config.API_TOKEN)
-dp = Dispatcher(bot)
-dp.middleware.setup(LoggingMiddleware(logger))
+def ask_token() -> str:
+    print("Откройте @BotFather в Telegram и скопируйте токен своего бота.")
+    print("Вставьте его ниже и нажмите Enter. Ввод скрыт. После проверки токен сохранится в .env.")
+    while True:
+        token = getpass("Токен (пустая строка — выход): ").strip()
+        if not token:
+            raise SystemExit(0)
+        if re.fullmatch(r"[0-9]+:[\w-]{25,}", token, re.ASCII):
+            return token
+        print("Ожидается токен целиком, включая цифры перед двоеточием.")
 
-async def on_startup(dp):
-    setup_handlers(dp)
 
-if __name__ == '__main__':
-    executor.start_polling(dp, skip_updates=True, on_startup=on_startup)
+def save_token(token: str):
+    if not ENV.exists():
+        template = (ROOT / ".env.example").read_text(encoding="utf-8-sig")
+        with ENV.open("x", encoding="utf-8") as file:
+            file.write(template)
+    set_key(str(ENV), "BOT_TOKEN", token, quote_mode="never", encoding="utf-8-sig")
+
+
+async def on_error(event: ErrorEvent):
+    logging.error("Ошибка обработки сообщения (%s)", type(event.exception).__name__)
+
+
+async def run(interactive: bool):
+    token = os.environ.get("BOT_TOKEN") or dotenv_values(ENV, encoding="utf-8-sig").get("BOT_TOKEN") or os.getenv("TELEGRAM_BOT_TOKEN") or ""
+    save = False
+    while True:
+        if not re.fullmatch(r"[0-9]+:[\w-]{25,}", token, re.ASCII) or token.startswith("1234567890:AAFxxx"):
+            if not interactive:
+                raise RuntimeError("Укажите BOT_TOKEN в .env или запустите run.bat.")
+            token = ask_token()
+            save = True
+        async with Bot(token) as bot:
+            try:
+                me = await bot.get_me()
+            except (TelegramUnauthorizedError, TelegramNotFound):
+                if not interactive:
+                    raise RuntimeError("Telegram отклонил BOT_TOKEN. Проверьте .env.") from None
+                print("Telegram отклонил токен. Проверьте его в @BotFather.")
+                token = ""
+                continue
+            if save:
+                save_token(token)
+            cfg = load_config(ENV)
+            if not shutil.which(cfg.ffmpeg_path):
+                print("FFmpeg не найден. Для анимаций укажите FFMPEG_PATH в .env.")
+            if cfg.shared_pack_mode and not cfg.allowed_user_ids:
+                print("Внимание! В общий набор может добавлять стикеры любой пользователь.")
+            db = Storage(cfg.db_path)
+            if (await bot.get_webhook_info()).url:
+                raise RuntimeError("У этого бота активен webhook. Используйте отдельного бота или отключите webhook.")
+            api = SevenTVClient()
+            try:
+                dp = Dispatcher()
+                dp.errors.register(on_error)
+                dp.include_router(Dialog(Library(bot, me.username, cfg, db, api)).router)
+                try:
+                    await bot.set_my_commands(COMMANDS)
+                except TelegramAPIError:
+                    print("Не удалось обновить меню. Текстовые команды доступны.")
+                print(f"StickyConverterBot 2.0 запущен. Откройте https://t.me/{me.username} и нажмите «Старт».")
+                print("Оставьте это окно открытым. Для остановки нажмите Ctrl+C.")
+                await dp.start_polling(bot, close_bot_session=False, allowed_updates=dp.resolve_used_update_types())
+            finally:
+                await api.close()
+            return
+
+
+def main():
+    os.chdir(ROOT)
+    logging.basicConfig(level=logging.WARNING, format="%(levelname)s %(message)s")
+    try:
+        asyncio.run(run("--setup" in sys.argv))
+    except (KeyboardInterrupt, EOFError):
+        return 0
+    except TelegramNetworkError:
+        print("Нет связи с api.telegram.org. Проверьте интернет и запустите бота снова.")
+    except RuntimeError as exc:
+        print(exc)
+    except ValueError:
+        print("Проверьте .env. В ALLOWED_USER_IDS допустимы только числовые ID через запятую.")
+    except Exception as exc:
+        print(f"Запуск не удался ({type(exc).__name__}). Проверьте .env и доступность Telegram.")
+    return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -1,130 +1,48 @@
-# [Sticky, The Converter Telegram Bot](https://t.me/StickyConverterBot) 🫠 - Convert emote links from 7TV to Sticker type files in Telegram easily 
+# StickyConverterBot 2.0
 
-Sticky is a Telegram bot that converts 7TV emotes into sticker-ready formats based on Telegram standards. Send a 7TV emote link to the bot, and it will provide you with a downloadable sticker file.
+[Open in Telegram](https://t.me/StickyConverterBot) · [Инструкция на русском](README.ru.md) · [Release notes](CHANGELOG.md)
 
-## 🌟 Features
+Create a Telegram sticker pack from a 7TV emote, a photo, a GIF, a video or a public TikTok comment attachment. Start a private chat, choose a language and give your first pack a name.
 
-- Convert static 7TV emotes to PNG.
-- Convert animated 7TV emotes to WEBM.
-- Automatically resizes to 512 pixels on the larger side of the source file.
-- Ensures animated stickers are within 3 seconds.
+## Try it
 
-## ⚙️ Setup and Installation
+1. Send /start, then a link such as https://7tv.app/emotes/01FHPDFPMG000DWASEV07BSCYM 😂
+2. Tap **Open** to install the pack. New emote links go to the selected pack.
+3. For a photo or video, send the file and confirm the preview. Use **Clip** to choose a starting time. Attach transparent PNGs as files.
+4. Send a Telegram sticker or a t.me/addstickers link to import a copy. For TikTok, share the comment itself. Private or unavailable comments cannot be imported.
 
-### Requirements 
+Use /packs to select a pack and refresh changes made in Telegram. /new starts another pack, /language switches English and Russian, and /cancel stops an import after the current sticker. Each regular pack holds up to 120 stickers. Deletions are permanent.
 
-- Python 3.8+ (Tested on 3.10.12)
-- [FFmpeg](https://ffmpeg.org/)
-- [ImageMagick](https://imagemagick.org/)
+## Self-hosting
 
-### Installation
+Install Python 3.10 or later, FFmpeg with libvpx-vp9, FFprobe and curl. Make sure the executables are on PATH.
 
-1. Clone the repository:
-    ```sh
-    git clone https://github.com/Konrik/StickyConverterBot
-    cd StickyConverterBot
-    ```
+### Windows PowerShell
 
-2. Install dependencies:
-    ```sh
-    pip install -r requirements.txt
-    ```
-
-3. Configure your bot:
-    - Create a `config.py` file with the following content:
-        ```python
-        import os
-
-        API_TOKEN = os.getenv('TELEGRAM_BOT_TOKEN', 'PASTE BOT TOKEN HERE')  # Go to @BotFather to get your bot token
-        DATABASE = 'users.db'  # You can leave it default
-        TMP_DIR = 'tmp'  # You can leave it default
-        LOG_FILE = 'bot.log'  # You can leave it default
-        ```
-
-4. Ensure FFmpeg and ImageMagick are installed and available in your system's PATH.
-
-### Installation on Windows
-
-1. Download and install [FFmpeg](https://ffmpeg.org/download.html).
-2. Download and install [ImageMagick](https://imagemagick.org/script/download.php).
-
-Ensure both `ffmpeg` and `magick` commands are added to your system's PATH.
-
-### Installation on Linux
-
-1. Install FFmpeg:
-    ```sh
-    sudo apt update
-    sudo apt install ffmpeg
-    ```
-
-2. Build and install ImageMagick with all necessary dependencies and libraries using the provided script:
-    ```sh
-    chmod +x build_imagemagick.sh
-    ./build_imagemagick.sh
-    ```
-
-Ensure both `ffmpeg` and `magick` commands are available in your system's PATH.
-
-### 🚀 Running the Bot
-
-#### Windows:
-```bat
-python main.py
+```powershell
+py -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+.\run.bat
 ```
 
-#### Linux:
+The launcher asks for your BotFather token on first run. The local .env file stores the token. Never share it.
+
+### Linux
+
 ```sh
-python3 main.py
+python3 -m venv .venv
+.venv/bin/python -m pip install -r requirements.txt
+.venv/bin/python main.py --setup
 ```
 
-## 📖 Usage
+For unattended use, set BOT_TOKEN in the environment or .env, then run main.py. Run one polling process per token. Keep data/bot.db across upgrades.
 
-1. Start the bot on Telegram by sending `/start`.
-2. Send a 7TV emote link to the bot.
-3. The bot will process the emote and send back the converted file.
-4. Send the message with the file to the official Telegram bot @stickers to upload the future sticker into the sticker pack.
+## Upgrading from 1.x
 
-## 📷 Example
+Stop the old bot. Install 2.0 in a clean directory and recreate your virtual environment. The previous TELEGRAM_BOT_TOKEN environment variable is supported. If your token was in config.py, move it to .env as BOT_TOKEN. ImageMagick is no longer required. The old users.db is not imported. Keep a backup. Version 2 creates packs directly instead of sending files for manual upload to @Stickers.
 
-**Send a 7TV emote link:**
-```
-https://7tv.app/emotes/60ae32f9163f5d5d5192fbe5
-```
+See [.env.example](.env.example) for settings. By default anyone can use the bot with separate packs. Set ALLOWED_USER_IDS to restrict access. Before enabling SHARED_PACK_MODE, configure the allowlist. The first participant becomes the owner.
 
-**Bot's response:**
-```
-## CONVERTED FILE ##
-📦 **Emote name:** CoolCat
-🆔 **ID:** 60ae32f9163f5d5d5192fbe5
-👤 **Owner:** 7TV
+Run tests with `python -m unittest discover -s tests -v` in the virtual environment. They use a temporary database and mock Telegram.
 
-To upload this to your stickerpack, use the official @stickers bot by Telegram. (Transfer this message to it)
-```
-
-## 📝 Logging
-
-The bot uses Python's built-in logging module. Logs are displayed in the console.
-
-## 🤝 Contributing
-
-1. Fork the repository.
-2. Create a new branch (`git checkout -b feature-branch`).
-3. Commit your changes (`git commit -m 'Add some feature'`).
-4. Push to the branch (`git push origin feature-branch`).
-5. Open a pull request.
-
-## 📜 License
-
-This project is licensed under the MIT License. See the [LICENSE](LICENSE) file for details.
-
-## 🙏 Acknowledgements
-
-- [aiogram](https://github.com/aiogram/aiogram) - Telegram Bot API framework for Python.
-- [FFmpeg](https://ffmpeg.org/) - A complete, cross-platform solution to record, convert, and stream audio and video.
-- [ImageMagick](https://imagemagick.org/) - Software suite to create, edit, compose, or convert bitmap images.
-- [7TV](https://7tv.app/) - Emote platform for Twitch.
-
----
-
-*Happy Sticker Making!* 🎨
+[MIT license](LICENSE)
