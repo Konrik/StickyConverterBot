@@ -26,7 +26,7 @@
  </g>
  <use href="#spark" transform="translate(621 148) rotate(12) scale(.74)" fill="#cbff68"/>
  <text x="90" y="408" fill="#e1dcf5" font-family="Segoe UI" font-weight="600" font-size="50" letter-spacing="-1">Converter Bot</text>
- <g transform="translate(480 385) rotate(-5)"><rect x="-59" y="-28" width="118" height="56" rx="28" fill="#cbff68"/><text x="0" y="11" text-anchor="middle" font-family="Consolas" font-weight="700" font-size="35" fill="#161423">v2.0</text></g>
+ <g transform="translate(480 385) rotate(-5)"><rect x="-59" y="-28" width="118" height="56" rx="28" fill="#cbff68"/><text x="0" y="11" text-anchor="middle" font-family="Consolas" font-weight="700" font-size="35" fill="#161423">v2.1</text></g>
  <g transform="translate(1078 250) rotate(-9)" stroke="#141121" stroke-width="9">
   <use href="#cat" y="15" stroke="#100c1e" stroke-width="39"/>
   <use href="#cat" fill="#ab87ff" stroke="#fffdf6" stroke-width="36"/>

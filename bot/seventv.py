@@ -6,6 +6,7 @@ from dataclasses import dataclass
 import emoji as emoji_lib
 import httpx
 
+from . import __version__
 from .i18n import tr
 
 SEVENTV_URL_RE = re.compile(
@@ -147,7 +148,7 @@ class SevenTVClient:
         self._client = httpx.AsyncClient(
             timeout=timeout,
             follow_redirects=False,
-            headers={"User-Agent": "StickyConverterBot/2.0.0"},
+            headers={"User-Agent": f"StickyConverterBot/{__version__}"},
         )
 
     async def close(self) -> None:

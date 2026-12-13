@@ -1,10 +1,10 @@
 <p align="center">
-  <a href="https://t.me/StickyConverterBot"><img src="assets/sticky.png" width="100%" alt="Sticky Converter Bot 2.0 — Telegram sticker packs"></a>
+  <a href="https://t.me/StickyConverterBot"><img src="assets/sticky.png" width="100%" alt="Sticky Converter Bot 2.1.0 — Telegram sticker packs"></a>
 </p>
 
 <p align="center">
   <strong>English</strong> · <a href="README.ru.md">Русский</a>
-  &nbsp; / &nbsp; <a href="https://github.com/Konrik/StickyConverterBot/releases/latest">Download v2.0</a>
+  &nbsp; / &nbsp; <a href="https://github.com/Konrik/StickyConverterBot/archive/refs/heads/main.zip">Download main (ZIP)</a>
   &nbsp; / &nbsp; <a href="#setup">Self-host</a>
   &nbsp; / &nbsp; <a href="LICENSE">MIT</a>
 </p>
@@ -83,7 +83,7 @@ The database stores Telegram IDs, names, activity and up to 1,000 recent events.
 
 ## Run your own bot
 
-[Download the source](https://github.com/Konrik/StickyConverterBot/releases/latest), extract it and open a terminal in the project directory. Install **Python 3.10+**, **FFmpeg** with VP9, **FFprobe** and **curl**. Create a bot with [@BotFather](https://t.me/BotFather) and keep its token private.
+[Download the source](https://github.com/Konrik/StickyConverterBot/archive/refs/heads/main.zip), extract it and open a terminal in the project directory. Install **Python 3.10+**, **FFmpeg** with VP9, **FFprobe** and **curl**. Create a bot with [@BotFather](https://t.me/BotFather) and keep its token private.
 
 <details>
 <summary><b>Windows · PowerShell</b></summary>

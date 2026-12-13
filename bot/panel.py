@@ -13,6 +13,7 @@ import httpx
 from aiogram.exceptions import TelegramAPIError, TelegramRetryAfter
 from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
 
+from . import __version__
 from .admin import KINDS, balance, currency, display_cost, enabled, threshold, threshold_key
 from .admin_store import SOURCES
 from .i18n import local as L, tr
@@ -105,7 +106,7 @@ class Panel:
             else L("🟢 Online", "🟢 В сети")
         )
         text = (
-            f"🛡 Sticky · {tr('admin')}\n{status} · {age}\n\n"
+            f"🛡 Sticky {__version__} · {tr('admin')}\n{status} · {age}\n\n"
             + L("Totals · today (UTC)", "Всего · сегодня (UTC)")
             + f"\n👥 {L('Users','Пользователи')}  {users}  (+{new})"
             f"\n📦 {L('Packs','Наборы')}  {packs}  (+{created})"

@@ -14,6 +14,7 @@ from aiogram.exceptions import TelegramAPIError, TelegramNetworkError, TelegramN
 from aiogram.types import BotCommandScopeChat, ErrorEvent
 from dotenv import dotenv_values, set_key
 
+from bot import __version__
 from bot.config import load_config
 from bot.admin import watch_balance
 from bot.dialog import COMMANDS, Dialog, commands
@@ -91,7 +92,7 @@ async def run(interactive: bool):
                             await bot.set_my_commands(commands(True), scope=BotCommandScopeChat(chat_id=cfg.admin_user_id))
                 except TelegramAPIError:
                     print("Не удалось обновить меню. Текстовые команды доступны.")
-                print(f"StickyConverterBot 2.0 запущен. Откройте https://t.me/{me.username} и нажмите «Старт».")
+                print(f"StickyConverterBot {__version__} запущен. Откройте https://t.me/{me.username} и нажмите «Старт».")
                 print("Оставьте это окно открытым. Для остановки нажмите Ctrl+C.")
                 monitor = asyncio.create_task(watch_balance(dialog.lib))
                 try:

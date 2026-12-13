@@ -1,10 +1,10 @@
 <p align="center">
-  <a href="https://t.me/StickyConverterBot"><img src="assets/sticky.png" width="100%" alt="Sticky Converter Bot 2.0 — стикерпаки для Telegram"></a>
+  <a href="https://t.me/StickyConverterBot"><img src="assets/sticky.png" width="100%" alt="Sticky Converter Bot 2.1.0 — стикерпаки для Telegram"></a>
 </p>
 
 <p align="center">
   <a href="README.md">English</a> · <strong>Русский</strong>
-  &nbsp; / &nbsp; <a href="https://github.com/Konrik/StickyConverterBot/releases/latest">Скачать v2.0</a>
+  &nbsp; / &nbsp; <a href="https://github.com/Konrik/StickyConverterBot/archive/refs/heads/main.zip">Скачать main (ZIP)</a>
   &nbsp; / &nbsp; <a href="#setup">Свой бот</a>
   &nbsp; / &nbsp; <a href="LICENSE">MIT</a>
 </p>
@@ -83,7 +83,7 @@ https://7tv.app/emotes/01FHPDFPMG000DWASEV07BSCYM 😂
 
 ## Запустить своего бота
 
-[Скачай исходники](https://github.com/Konrik/StickyConverterBot/releases/latest), распакуй архив и открой терминал в папке проекта. Установи **Python 3.10+**, **FFmpeg** с поддержкой VP9, **FFprobe** и **curl**. Создай бота через [@BotFather](https://t.me/BotFather) и сохрани токен в секрете.
+[Скачай исходники](https://github.com/Konrik/StickyConverterBot/archive/refs/heads/main.zip), распакуй архив и открой терминал в папке проекта. Установи **Python 3.10+**, **FFmpeg** с поддержкой VP9, **FFprobe** и **curl**. Создай бота через [@BotFather](https://t.me/BotFather) и сохрани токен в секрете.
 
 <details>
 <summary><b>Windows · PowerShell</b></summary>
