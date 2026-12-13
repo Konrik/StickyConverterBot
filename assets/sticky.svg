@@ -1,0 +1,65 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1440" height="510" viewBox="0 0 1440 510">
+<title>Sticky Converter Bot — Telegram sticker packs</title>
+<defs>
+ <radialGradient id="glow"><stop stop-color="#422876"/><stop offset="1" stop-color="#161423"/></radialGradient>
+ <pattern id="grid" width="26" height="26" patternUnits="userSpaceOnUse"><circle cx="4" cy="4" r="1.5" fill="#ccc1ff" opacity=".17"/></pattern>
+ <clipPath id="frame"><rect width="1440" height="510" rx="36"/></clipPath>
+ <path id="spark" d="M0 -46 Q5 -6 38 0 Q5 5 0 46 Q-6 6 -38 0 Q-6 -5 0 -46Z"/>
+ <path id="cat" d="M-166 -24 Q-177 -115 -151 -173 Q-135 -205 -108 -183 L-28 -121 Q12 -126 57 -112 L137 -157 Q162 -171 165 -139 Q171 -66 150 -12 C201 109 84 162 -26 151 C-145 140 -212 62 -166 -24Z"/>
+ <path id="heart" d="M0 56 C-147 -20 -45 -103 0 -48 C47 -103 146 -20 0 56Z"/>
+ <path id="lens" d="M-8 -54 L-153 -54 L-153 -29 L-142 -29 Q-137 24 -85 24 Q-29 24 -18 -27 H-8Z"/>
+</defs>
+<g clip-path="url(#frame)" stroke-linejoin="round" stroke-linecap="round">
+ <rect width="1440" height="510" fill="#161423"/>
+ <ellipse cx="1065" cy="285" rx="610" ry="540" fill="url(#glow)"/>
+ <rect width="1440" height="510" fill="url(#grid)"/>
+ <g fill="none" stroke="#ad90ff" opacity=".25" stroke-width="2">
+  <ellipse cx="1080" cy="262" rx="436" ry="126" transform="rotate(-27 1080 262)"/>
+  <ellipse cx="1080" cy="262" rx="416" ry="186" transform="rotate(32 1080 262)"/>
+ </g>
+ <g transform="translate(88 64)" fill="#cbff68">
+  <path d="M0 7 Q0 0 7 0H35V19L20 34H7Q0 34 0 27Z"/><path d="M23 33V24Q23 22 26 22H34" fill="#71974a"/>
+  <text x="54" y="27" font-family="Consolas" font-weight="700" font-size="27" letter-spacing="3">TELEGRAM BOT</text>
+ </g>
+ <g font-family="Segoe UI" font-weight="900" font-style="italic" font-size="198" letter-spacing="-11">
+  <text x="75" y="300" fill="#8653f7">Sticky</text><text x="75" y="291" fill="#fffdf3">Sticky</text>
+ </g>
+ <use href="#spark" transform="translate(621 148) rotate(12) scale(.74)" fill="#cbff68"/>
+ <text x="90" y="408" fill="#e1dcf5" font-family="Segoe UI" font-weight="600" font-size="50" letter-spacing="-1">Converter Bot</text>
+ <g transform="translate(480 385) rotate(-5)"><rect x="-59" y="-28" width="118" height="56" rx="28" fill="#cbff68"/><text x="0" y="11" text-anchor="middle" font-family="Consolas" font-weight="700" font-size="35" fill="#161423">v2.0</text></g>
+ <g transform="translate(1078 250) rotate(-9)" stroke="#141121" stroke-width="9">
+  <use href="#cat" y="15" stroke="#100c1e" stroke-width="39"/>
+  <use href="#cat" fill="#ab87ff" stroke="#fffdf6" stroke-width="36"/>
+  <use href="#cat" fill="#b798ff"/>
+  <path d="M-142 -87 L-131 -149 L-78 -101 Q-120 -93 -142 -87 M93 -92 L137 -119 L134 -63Z" fill="#ff90bc" stroke-width="7"/>
+  <path d="M-29 -119L-22 -95M-1 -119L3 -102M27 -114L26 -95" stroke="#8250dc" stroke-width="12"/>
+  <g transform="translate(-9 2) rotate(4)" stroke-width="7">
+   <path d="M-36 -40H36" stroke-width="20"/>
+   <use href="#lens" fill="#141121"/><use href="#lens" transform="scale(-1 1)" fill="#141121"/>
+   <path d="M-119 -39L-83 -4 M-94 -39L-75 -20 M70 -39L106 -4 M95 -39L115 -19" stroke="#fefdf4" fill="none" stroke-width="9"/>
+  </g>
+  <path d="M-70 55Q-43 73 -15 45Q6 75 40 56C26 149 -56 139 -70 55Z" fill="#141121"/>
+  <path d="M-48 103Q-35 77 17 89Q-5 138 -48 103" fill="#ff729e" stroke="none"/>
+  <path d="M-60 61L-48 84L-39 61M9 62L18 84L29 62" fill="white" stroke-width="4"/>
+  <path d="M-28 25Q-16 20 -4 25L-16 34Z" fill="#141121" stroke-width="5"/>
+  <path d="M-131 36L-167 29 M-129 55L-161 61 M102 41L153 36 M102 57L143 68" fill="none" stroke-width="7"/>
+  <path d="M-105 43L-112 53 M-88 44L-93 54 M65 48L59 58 M81 48L76 58" stroke="#ff72aa" stroke-width="9"/>
+ </g>
+ <g transform="translate(815 325) rotate(-12)">
+  <circle cy="10" r="92" fill="#100c1e"/><circle r="86" fill="#41bfff" stroke="#fffdf6" stroke-width="14"/>
+  <circle r="79" fill="none" stroke="#161423" stroke-width="6"/>
+  <path d="M-56 -1L47 -41Q54 -44 51 -33L33 48Q31 54 24 50L-11 24L-28 39L-33 11Z" fill="#fffdf6" stroke="#161423" stroke-width="5"/>
+  <path d="M-32 10L32 -24L-12 22L-27 37L-23 16Z" fill="#141121"/>
+ </g>
+ <g transform="translate(1290 112) rotate(15) scale(.93)">
+  <use href="#heart" y="11" stroke="#100c1e" stroke-width="32"/><use href="#heart" fill="#ff709c" stroke="#fffdf6" stroke-width="28"/>
+  <use href="#heart" fill="#ff709c" stroke="#161423" stroke-width="7"/><path d="M-48 -26Q-46 -44 -29 -43" fill="none" stroke="#fff" stroke-width="10"/>
+ </g>
+ <g transform="translate(1272 380) rotate(14)" stroke="#161423">
+  <circle cy="9" r="79" fill="#100c1e"/><circle r="70" fill="#cbff68" stroke="#fffdf6" stroke-width="15"/>
+  <circle r="64" fill="none" stroke-width="7"/>
+  <path d="M-33 -23L-14 -14L-32 -6 M14 -15L31 -20M-32 13Q3 59 35 6" fill="none" stroke-width="10"/>
+ </g>
+ <g fill="#ffd46a"><use href="#spark" transform="translate(787 123) rotate(-12) scale(.88)"/><use href="#spark" transform="translate(1370 247) rotate(16) scale(.66)"/><use href="#spark" transform="translate(971 446) rotate(14) scale(.48)"/></g>
+ <g fill="none" stroke="#fffdf6" stroke-width="7"><path d="M710 224l-26 -21M734 207l-10 -33M1325 298l17 -17M1342 318l30 -8"/></g>
+</g></svg>

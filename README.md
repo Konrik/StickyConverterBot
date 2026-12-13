@@ -1,23 +1,74 @@
-# StickyConverterBot 2.0
+<p align="center">
+  <a href="https://t.me/StickyConverterBot"><img src="assets/sticky.png" width="100%" alt="Sticky Converter Bot 2.0 — Telegram sticker packs"></a>
+</p>
 
-[Open in Telegram](https://t.me/StickyConverterBot) · [Инструкция на русском](README.ru.md) · [Release notes](CHANGELOG.md)
+<p align="center">
+  <strong>English</strong> · <a href="README.ru.md">Русский</a>
+  &nbsp; / &nbsp; <a href="https://github.com/Konrik/StickyConverterBot/releases/latest">Download v2.0</a>
+  &nbsp; / &nbsp; <a href="#setup">Self-host</a>
+  &nbsp; / &nbsp; <a href="LICENSE">MIT</a>
+</p>
 
-Create a Telegram sticker pack from a 7TV emote, a photo, a GIF, a video or a public TikTok comment attachment. Start a private chat, choose a language and give your first pack a name.
+<h1 align="center">Make your own Telegram sticker pack</h1>
 
-## Try it
+<p align="center">
+  Send a 7TV emote, photo or clip. Sticky creates your pack and sends the sticker back to your chat.
+</p>
 
-1. Send /start, then a link such as https://7tv.app/emotes/01FHPDFPMG000DWASEV07BSCYM 😂
-2. Tap **Open** to install the pack. New emote links go to the selected pack.
-3. For a photo or video, send the file and confirm the preview. Use **Clip** to choose a starting time. Attach transparent PNGs as files.
-4. Send a Telegram sticker or a t.me/addstickers link to import a copy. For TikTok, share the comment itself. Private or unavailable comments cannot be imported.
+<p align="center">
+  <a href="https://t.me/StickyConverterBot"><img src="assets/telegram-en.png" width="224" alt="Open in Telegram"></a>
+</p>
 
-Use /packs to select a pack and refresh changes made in Telegram. /new starts another pack, /language switches English and Russian, and /cancel stops an import after the current sticker. Each regular pack holds up to 120 stickers. Deletions are permanent.
+## Your first sticker
 
-## Self-hosting
+1. Open [@StickyConverterBot](https://t.me/StickyConverterBot), send `/start` and choose **English** or **Русский**.
+2. Name your pack or tap the suggested name. Paste this example into the chat.
 
-Install Python 3.10 or later, FFmpeg with libvpx-vp9, FFprobe and curl. Make sure the executables are on PATH.
+```text
+https://7tv.app/emotes/01FHPDFPMG000DWASEV07BSCYM 😂
+```
 
-### Windows PowerShell
+3. Tap **Open** to install the pack. Further links go to the selected pack. The emoji next to each link becomes that sticker’s shortcut.
+
+## What can I send?
+
+| Source | How it works |
+| :--- | :--- |
+| **7TV** | Send up to 10 emote links together. Send a set link separately to preview the count before importing. |
+| **Photos & PNGs** | Preview the result, pick an emoji and confirm. Attach transparent PNGs as files to keep the background clear. |
+| **GIFs & video** | Choose **Clip** and send a start time like `00:05`, or speed up the whole animation to fit three seconds. Audio is removed. |
+| **TikTok** | Press and hold a public comment with a photo or sticker. Copy the **comment link** and send it to the bot. Each available attachment gets a preview. |
+| **Telegram** | Send a sticker or a `t.me/addstickers/…` link. Copy a single sticker or merge whole packs into one. Originals stay intact. |
+
+> [!TIP]
+> Want to combine an old static pack and a video pack? Import the first into a new pack, then pick that same destination for the second. Sticky checks for duplicates and starts a new part when all 120 slots are filled.
+
+## Manage your collection
+
+Open **`/packs`** to sync Telegram changes, check free slots or switch the active pack. Send a sticker from a pack you manage to move it, change its emoji or remove it. **Hide** keeps the pack in Telegram. **Delete** is permanent.
+
+<details>
+<summary><b>All commands</b></summary>
+
+| Command | Action |
+| --- | --- |
+| `/start` · `/help` | Get started or see examples |
+| `/new Cats` · `/packs` | Name a new pack or manage existing ones |
+| `/file` · `/tiktok` · `/import` | See upload and import instructions |
+| `/emoji 😄` · `/mode` | Set the default emoji and long-animation behavior |
+| `/language` | Switch between English and Russian |
+| `/cancel` | Cancel a draft or stop an import after the current sticker |
+
+</details>
+
+<a id="setup"></a>
+
+## Run your own bot
+
+[Download the source](https://github.com/Konrik/StickyConverterBot/releases/latest), extract it and open a terminal in the project directory. Install **Python 3.10+**, **FFmpeg** with VP9, **FFprobe** and **curl**. Create a bot with [@BotFather](https://t.me/BotFather) and keep its token private.
+
+<details>
+<summary><b>Windows · PowerShell</b></summary>
 
 ```powershell
 py -m venv .venv
@@ -25,9 +76,12 @@ py -m venv .venv
 .\run.bat
 ```
 
-The launcher asks for your BotFather token on first run. The local .env file stores the token. Never share it.
+Paste your token and press Enter. Input is hidden. For future starts, double-click `run.bat`.
 
-### Linux
+</details>
+
+<details>
+<summary><b>Linux · Bash</b></summary>
 
 ```sh
 python3 -m venv .venv
@@ -35,14 +89,16 @@ python3 -m venv .venv
 .venv/bin/python main.py --setup
 ```
 
-For unattended use, set BOT_TOKEN in the environment or .env, then run main.py. Run one polling process per token. Keep data/bot.db across upgrades.
+For unattended startup, set `BOT_TOKEN` in the environment or in `.env`, then run `.venv/bin/python main.py`.
 
-## Upgrading from 1.x
+</details>
 
-Stop the old bot. Install 2.0 in a clean directory and recreate your virtual environment. The previous TELEGRAM_BOT_TOKEN environment variable is supported. If your token was in config.py, move it to .env as BOT_TOKEN. ImageMagick is no longer required. The old users.db is not imported. Keep a backup. Version 2 creates packs directly instead of sending files for manual upload to @Stickers.
+<details>
+<summary><b>Access, upgrades and testing</b></summary>
 
-See [.env.example](.env.example) for settings. By default anyone can use the bot with separate packs. Set ALLOWED_USER_IDS to restrict access. Before enabling SHARED_PACK_MODE, configure the allowlist. The first participant becomes the owner.
+- **Access** · By default, anyone can use the bot with separate packs. Set `ALLOWED_USER_IDS` before enabling `SHARED_PACK_MODE=true`. The first participant becomes the owner. See [.env.example](.env.example).
+- **Storage** · Keep `.env` private and back up `data/bot.db`. Run one polling process per token.
+- **From 1.x** · Stop the old process and install in a clean directory. Move the token from `config.py` to `BOT_TOKEN` in `.env`, or keep the `TELEGRAM_BOT_TOKEN` environment variable. Keep a backup of `users.db`. The old user list isn’t imported. ImageMagick is no longer required.
+- **Tests** · In the virtual environment, run `python -m unittest discover -s tests -v`. The suite uses a temporary database and mocks Telegram.
 
-Run tests with `python -m unittest discover -s tests -v` in the virtual environment. They use a temporary database and mock Telegram.
-
-[MIT license](LICENSE)
+</details>
