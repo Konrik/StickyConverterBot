@@ -411,21 +411,59 @@ class BotTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("addstickers",self.sent[-1].reply_markup.inline_keyboard[0][0].url)
 
     async def test_admin_balance_alert(self):
+        from decimal import Decimal
         from bot.admin import watch_balance
         self.lib.cfg=replace(self.lib.cfg,admin_user_id=1,deepseek_key="test")
         self.db.set_setting("alert_1_low",1)
-        with patch("bot.admin.balance", new=AsyncMock(return_value="0.50 USD")), patch(
-                "bot.admin.asyncio.sleep", new=AsyncMock(side_effect=[None,asyncio.CancelledError])):
+        values = [{"USD": Decimal("0"), "CNY": Decimal(s)} if s else {"USD": Decimal("0")}
+                  for s in ("27.54", None, "5", "4.99", "4.99", "5", "1.50")]
+        with patch("bot.admin.balances", new=AsyncMock(side_effect=values)), patch(
+                "bot.admin.asyncio.sleep", new=AsyncMock(side_effect=[None]*6+[asyncio.CancelledError])):
             with self.assertRaises(asyncio.CancelledError):
                 await watch_balance(self.lib)
-        self.assertEqual(len([m for m in self.calls("sendMessage") if "0.50 USD" in m.text]),1)
+        self.assertEqual([m.text.splitlines()[-1] for m in self.calls("sendMessage")],
+                         ["4.99 CNY < 5.00 CNY", "1.50 CNY < 5.00 CNY"])
+
+    async def test_admin_currency(self):
+        from bot.admin import currency, threshold, watch_balance, display_cost
+        from decimal import Decimal
+        self.lib.cfg=replace(self.lib.cfg,admin_user_id=1,deepseek_key="test")
+        self.db.set_setting("low_cents", 175)
+        self.assertEqual(currency(self.db), "CNY")
+        self.assertEqual(display_cost(.15,"CNY"), 1)
+        self.assertEqual(display_cost(.15,"USD"), .15)
+        await self.send("admin:currency:USD:alerts",uid=2,button=True)
+        self.assertEqual(currency(self.db), "CNY")
+        await self.send("/admin")
+        await self.tap("alerts")
+        await self.send("admin:ask:threshold:CNY",button=True)
+        for invalid in ("0","-1","1.234","NaN"):
+            await self.send(invalid)
+            self.assertEqual(threshold(self.db,"CNY"), 5)
+        await self.send("10,25")
+        await self.send("admin:currency:USD:alerts",button=True)
+        self.assertEqual(currency(self.db), "USD")
+        self.assertEqual(threshold(self.db,"USD"), Decimal("1.75"))
+        await self.send("admin:ask:threshold:USD",button=True)
+        await self.send("0.50")
+        db = Storage(self.lib.cfg.db_path)
+        self.assertEqual(currency(db), "USD")
+        self.assertEqual(threshold(db,"CNY"), Decimal("10.25"))
+        self.assertEqual(threshold(db,"USD"), Decimal("0.50"))
+        await self.send("admin:low:1", button=True)
+        with patch("bot.admin.balances", new=AsyncMock(return_value={"CNY":Decimal("27.54"), "USD":Decimal("0")})), patch(
+                "bot.admin.asyncio.sleep", new=AsyncMock(side_effect=asyncio.CancelledError)):
+            with self.assertRaises(asyncio.CancelledError):
+                await watch_balance(self.lib)
+        self.assertIn("0 USD < 0.50 USD",self.sent[-1].text)
 
     async def test_private_dashboard(self):
         import httpx
         self.lib.cfg = replace(self.lib.cfg, admin_user_id=1, deepseek_key="test-key")
         self.db.set_language(1, "ru")
         response = httpx.Response(200, request=httpx.Request("GET", "https://example.org"),
-                                  json={"balance_infos":[{"currency":"USD","total_balance":"8.14"}]})
+                                  json={"balance_infos":[{"currency":"USD","total_balance":"8.14"},
+                                                         {"currency":"CNY","total_balance":"27.54"}]})
         with patch("bot.admin.httpx.AsyncClient.get", new=AsyncMock(return_value=response)) as get:
             await self.send("/usage", uid=2)
             await self.send("admin:starts:1", uid=2, button=True)
@@ -434,7 +472,8 @@ class BotTests(unittest.IsolatedAsyncioTestCase):
             await self.send("/admin")
             await self.tap("usage")
             get.assert_awaited_once()
-            self.assertIn("8.14 USD", self.sent[-1].text)
+            self.assertIn("27.54 CNY · 8.14 USD", self.sent[-1].text)
+            self.assertIn("Оценка в CNY", self.sent[-1].text)
             self.assertIn("Сегодня", self.sent[-1].text)
             self.assertNotIn("test-key", self.sent[-1].text)
             await self.send("admin:starts:1", button=True)

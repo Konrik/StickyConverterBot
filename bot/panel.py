@@ -1,6 +1,8 @@
 """Private admin screens and confirmations."""
 
 import asyncio
+import re
+from decimal import Decimal
 import secrets
 import shutil
 import time
@@ -11,7 +13,7 @@ import httpx
 from aiogram.exceptions import TelegramAPIError, TelegramRetryAfter
 from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
 
-from .admin import KINDS, balance, enabled
+from .admin import KINDS, balance, currency, display_cost, enabled, threshold, threshold_key
 from .admin_store import SOURCES
 from .i18n import local as L, tr
 
@@ -47,6 +49,15 @@ def back():
     return [b("‹ " + tr("admin"), "home")]
 
 
+def money_rows(db, screen):
+    unit = currency(db)
+    return [
+        [b(("✓ " if unit == code else "") + code, f"currency:{code}:{screen}") for code in ("CNY", "USD")],
+        [b(L("Balance threshold", "Порог баланса") + f" · {threshold(db, unit):.2f} {unit}",
+           "ask:threshold:" + unit)],
+    ]
+
+
 def pages(action, offset, more):
     row = ([b("‹", f"{action}:{offset-1}")] if offset else []) + (
         [b("›", f"{action}:{offset+1}")] if more else []
@@ -67,6 +78,7 @@ class Panel:
 
     def home(self):
         db = self.db
+        unit = currency(db)
         age = time.monotonic() - self.since
         age = f"{int(age//86400)}{L('d','д')} {int(age//3600%24):02}:{int(age//60%60):02}:{int(age%60):02}"
         users, new, packs, created, stickers, added = db.totals()
@@ -81,7 +93,7 @@ class Panel:
             + f"\n👥 {L('Users','Пользователи')}  {users}  (+{new})"
             f"\n📦 {L('Packs','Наборы')}  {packs}  (+{created})"
             f"\n🎨 {L('Stickers','Стикеры')}  {stickers}  (+{added})"
-            f"\n\nDeepSeek Flash · {tr('today')}\n{L('Requests','Запросов')} {db.usage()[0][0]} · ≈ USD {db.ai_cost(1):.6f}"
+            f"\n\nDeepSeek Flash · {tr('today')}\n{L('Requests','Запросов')} {db.usage()[0][0]} · ≈ {unit} {display_cost(db.ai_cost(1),unit):.6f}"
         )
         return text, [
             [b(L("📊 Statistics", "📊 Статистика"), "stats"), b(L("👥 Users", "👥 Пользователи"), "users")],
@@ -126,18 +138,19 @@ class Panel:
 
     async def usage(self):
         db, cfg = self.db, self.lib.cfg
-        lines = [tr("usage_title"), tr("balance", await balance(cfg.deepseek_key))]
+        unit = currency(db)
+        lines = [tr("usage_title"), tr("balance", await balance(cfg.deepseek_key, unit))]
         for period, row in zip(("today", "yesterday", "week", "month"), db.usage()):
             lines.append(tr("usage_row", tr(period), *row))
         lines.append(
-            L("Estimated USD · today / 7d / 30d", "Оценка в USD · сегодня / 7д / 30д")
+            L(f"Estimated {unit} · today / 7d / 30d", f"Оценка в {unit} · сегодня / 7д / 30д")
             + "\n"
-            + " / ".join(f"{db.ai_cost(d):.6f}" for d in (1, 7, 30))
+            + " / ".join(f"{display_cost(db.ai_cost(d),unit):.6f}" for d in (1, 7, 30))
         )
         lines.append(
             L(
-                "Top users · requests and estimated USD, 30 days",
-                "Топ по запросам · запросы и оценка в USD за 30 дней",
+                f"Top users · requests and estimated {unit}, 30 days",
+                f"Топ по запросам · запросы и оценка в {unit} за 30 дней",
             )
         )
         rows = []
@@ -146,8 +159,10 @@ class Panel:
                  JOIN people p USING(uid) WHERE day>=date('now','-29 days') GROUP BY uid
                  HAVING calls>0 ORDER BY calls DESC LIMIT 5"""
         ):
-            rows.append([b(f"{label(r)} · {r['calls']} · ~{r['price']:.5f}"[:64], f"user:{r['uid']}")])
+            rows.append([b(f"{label(r)[:34]} · {r['calls']} · ~{display_cost(r['price'],unit):.5f}"[:64], f"user:{r['uid']}")])
+        rows += money_rows(db, "usage")
         rows += [
+            [b(L("🔔 Balance alerts", "🔔 Уведомления о балансе"), "alerts")],
             [toggle("DeepSeek Flash", "switch:ai", not db.setting("disable_ai"))],
             [
                 b(
@@ -172,6 +187,7 @@ class Panel:
 
     def user(self, uid, page=0):
         db, cfg = self.db, self.lib.cfg
+        unit = currency(db)
         p = db.person(uid)
         if not p:
             return L("User not found", "Пользователь не найден"), [[b("‹", "users")]]
@@ -187,7 +203,7 @@ class Panel:
             f"👤 {label(p)}\n{p['name']}\n{L('Last active','Последняя активность')} · {p['last_seen'] or '—'} UTC\n"
             f"{L('Added since tracking','Добавлено с начала учёта')} · {total}\n"
             f"{tr('today')} · 🖼 {db.uploaded(uid)}/{limit or '∞'} · 🧠 {used}/{ai}\n"
-            f"DeepSeek · {tr('today')} ≈ USD {db.ai_cost(1,uid):.6f} · {tr('month')} ≈ USD {db.ai_cost(30,uid):.6f}\n"
+            f"DeepSeek · {tr('today')} ≈ {unit} {display_cost(db.ai_cost(1,uid),unit):.6f} · {tr('month')} ≈ {unit} {display_cost(db.ai_cost(30,uid),unit):.6f}\n"
             + L("VIP triples inherited limits.", "VIP утраивает базовые лимиты.")
         )
         rows = [
@@ -228,15 +244,8 @@ class Panel:
     def alerts(self):
         db, uid = self.db, self.lib.cfg.admin_user_id
         rows = [[toggle(L(*v), k, enabled(db, uid, k))] for k, v in KINDS.items()]
-        rows.append(
-            [
-                b(
-                    L("Balance threshold", "Порог баланса")
-                    + f" · USD {db.setting('low_cents',100)/100:.2f}",
-                    "ask:low_cents",
-                )
-            ]
-        )
+        rows += money_rows(db, "alerts")
+        rows.append([b("🧠 DeepSeek · Usage", "usage")])
         return (
             L(
                 "🔔 Private notifications · tap to toggle\nHigh activity = 20 updates in 60 seconds.",
@@ -286,7 +295,7 @@ class Panel:
         seven, tiktok, amount = await asyncio.gather(
             probe("https://api.7tv.app/v3/emote-sets/global"),
             probe("https://www.tiktok.com/"),
-            balance(cfg.deepseek_key),
+            balance(cfg.deepseek_key, currency(self.db)),
         )
         lines = ["Telegram ✅", "SQLite ✅", f"7TV · {seven}", f"TikTok · {tiktok}", f"DeepSeek · {amount}"]
         for exe in (cfg.ffmpeg_path, "ffprobe", "curl"):
@@ -306,9 +315,9 @@ class Panel:
                 "Send announcement text for preview (up to 3000 characters).",
                 "Пришли текст рассылки для предпросмотра, до 3000 символов.",
             ),
-            "low_cents": L(
-                "Low balance threshold in US cents. 100 = USD 1.",
-                "Порог баланса в центах США. 100 = 1 доллар.",
+            "threshold": L(
+                f"Send a positive amount in {target}, e.g. 5 or 2.50. Alerts trigger below this amount.",
+                f"Пришли сумму в {target}, например 5 или 2,50. Уведомление придёт, если баланс станет ниже этой суммы.",
             ),
             "ai": L(
                 "AI requests per day. 0 disables new requests.",
@@ -320,7 +329,7 @@ class Panel:
         }
         key = {"ai_limit": "ai", "sticker_limit": "stickers"}.get(field, field)
         text = prompts[key]
-        if target:
+        if target and field != "threshold":
             text += f"\nID {target} · " + L("Send - to inherit.", "Пришли - для возврата к общему лимиту.")
         self.pending = (field, target, time.monotonic() + 600)
         return text, []
@@ -347,6 +356,18 @@ class Panel:
                 )
             )
             result = self.user(uid)
+        elif field == "threshold":
+            if target != currency(db):
+                result = self.alerts()
+            elif re.fullmatch(r"[0-9]{1,7}([.,][0-9]{1,2})?", text) and Decimal(text.replace(",", ".")) > 0:
+                amount = Decimal(text.replace(",", "."))
+                db.set_setting(threshold_key(target), int(amount * 100))
+                db.set_setting(f"warned_{cfg.admin_user_id}_{target}", 0)
+                title, rows = self.alerts()
+                state = tr("on" if enabled(db, cfg.admin_user_id, "low") else "off")
+                result = (f"✓ {amount:.2f} {target} · {L(*KINDS['low'])} · {state}\n\n" + title, rows)
+            else:
+                result = self.ask(field, target)
         elif field == "broadcast" and len(text) <= 3000:
             audience = db.audience(cfg)
             nonce = secrets.token_hex(8)
@@ -360,7 +381,6 @@ class Panel:
                 text.isdecimal()
                 and len(text) <= 7
                 and int(text) <= 1000000
-                and (field != "low_cents" or int(text) > 0)
             )
         ):
             if target:
@@ -368,9 +388,7 @@ class Panel:
                 result = self.user(target)
             else:
                 db.set_setting(field, int(text))
-                if field == "low_cents":
-                    db.set_setting(f"warned_{cfg.admin_user_id}", 0)
-                result = self.alerts() if field == "low_cents" else self.settings()
+                result = self.settings()
         else:
             result = self.ask(field, target)
         await self.show(msg, result, False)
@@ -430,16 +448,25 @@ class Panel:
             else:
                 db.set_setting("disable_" + key, 1 - int(val))
             result = self.settings()
+        elif op == "currency" and len(parts) == 2 and parts[0] in ("CNY", "USD") and parts[1] in ("alerts", "usage"):
+            if currency(db) != parts[0]:
+                db.set_setting("use_usd", int(parts[0] == "USD"))
+                db.set_setting(f"warned_{uid}_{parts[0]}", 0)
+            result = await self.usage() if parts[1] == "usage" else self.alerts()
+        elif op == "ask" and parts == ["threshold", currency(db)]:
+            result = self.ask("threshold", parts[1])
         elif op in KINDS and parts in (["0"], ["1"]):
             if op in ("starts", "stickers"):
                 db.alerts(uid, (op, parts[0]))
             else:
                 db.set_setting(f"alert_{uid}_{op}", int(parts[0]))
+                if op == "low" and parts[0] == "1":
+                    db.set_setting(f"warned_{uid}_{currency(db)}", 0)
             result = self.alerts()
         elif (
             op == "ask"
             and len(parts) == 1
-            and parts[0] in ("ai_limit", "sticker_limit", "find", "low_cents")
+            and parts[0] in ("ai_limit", "sticker_limit", "find")
         ):
             result = self.ask(parts[0], None)
         elif (

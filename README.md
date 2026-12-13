@@ -77,6 +77,8 @@ These features are available in [the main branch](https://github.com/Konrik/Stic
 
 **Administration** · Open `/admin` → **DeepSeek · Usage** for account balance and estimated bot costs. The panel includes activity charts, user search, per-user limits, VIP, blocking, service controls, diagnostics and alerts. VIP triples inherited limits. Individual overrides take priority. A sticker limit of zero means unlimited. An AI limit of zero prevents new requests.
 
+**Balance alerts** · Go to `/admin` → **Alerts** or **DeepSeek · Usage** and choose CNY (default) or USD. Set a threshold in the selected currency, for example `2.50`. Each currency stores its own threshold, initially 5 CNY and 1 USD. Existing USD settings are preserved. Enable **Low balance** in Alerts for checks every 15 minutes. Missing balances are skipped. Cost estimates use the [CNY](https://api-docs.deepseek.com/zh-cn/quick_start/pricing/) and [USD](https://api-docs.deepseek.com/quick_start/pricing/) Flash tariffs.
+
 The database stores Telegram IDs, names, activity and up to 1,000 recent events. Alerts can include profile and pack links. Broadcasts require a preview and explicit confirmation. They exclude the administrator, blocked users and anyone outside the configured access list.
 
 ## Run your own bot

@@ -1,5 +1,7 @@
 ## Unreleased
 
+- Default DeepSeek cost estimates and alerts to CNY. Switch to USD in the panel and keep separate thresholds for both currencies.
+
 - Add opt-in DeepSeek Flash emoji suggestions and confirmed pack-wide replacement.
 - Add a private `/admin` panel with usage estimates, activity reports, user controls, quotas, alerts, diagnostics and confirmed broadcasts.
 - Back up `data/bot.db` before startup. New settings are optional and documented in `.env.example`.

@@ -3,6 +3,7 @@
 import asyncio
 import logging
 from contextvars import ContextVar
+from decimal import Decimal, InvalidOperation
 from html import escape
 
 import httpx
@@ -21,23 +22,57 @@ def added(pack, created):
         row[2] += 1
 
 
-async def balance(key):
+def currency(db):
+    return "USD" if db.setting("use_usd") else "CNY"
+
+
+def threshold_key(unit):
+    # Retain the original administrator's USD setting.
+    return "low_cents" if unit == "USD" else "low_fen"
+
+
+def threshold(db, unit):
+    return Decimal(db.setting(threshold_key(unit), 100 if unit == "USD" else 500)) / 100
+
+
+def display_cost(usd, unit):
+    # Flash tariff ratio, not a market exchange rate. The database retains USD.
+    # https://api-docs.deepseek.com/zh-cn/quick_start/pricing/
+    return usd / 0.15 if unit == "CNY" else usd
+
+
+async def balances(key):
     if not key:
-        return tr("ai_off")
+        return {}
     try:
         async with httpx.AsyncClient(timeout=5) as client:
             response = await client.get(
                 "https://api.deepseek.com/user/balance", headers={"Authorization": "Bearer " + key}
             )
             response.raise_for_status()
-            amounts = [
-                f"{item['total_balance']} {item['currency']}" for item in response.json()["balance_infos"]
-            ]
-            if amounts:
-                return " · ".join(amounts)
+            amounts = {}
+            for item in response.json()["balance_infos"]:
+                if not isinstance(item, dict) or item.get("currency") not in ("CNY", "USD"):
+                    continue
+                try:
+                    value = Decimal(str(item.get("total_balance")))
+                except InvalidOperation:
+                    continue
+                if value.is_finite():
+                    amounts[item["currency"]] = value
+            return amounts
     except (httpx.HTTPError, KeyError, ValueError, TypeError):
-        pass
-    return tr("balance_unknown")
+        return {}
+
+
+async def balance(key, unit):
+    if not key:
+        return tr("ai_off")
+    amounts = await balances(key)
+    if not amounts:
+        return tr("balance_unknown")
+    other = "USD" if unit == "CNY" else "CNY"
+    return " · ".join(f"{amounts.get(code, '—')} {code}" for code in (unit, other))
 
 
 counters = ContextVar("counters", default=None)
@@ -118,18 +153,17 @@ async def watch_balance(lib):
         try:
             if lib.cfg.deepseek_key and enabled(db, uid, "low"):
                 with use_language(db.get_language(uid)):
-                    amount = await balance(lib.cfg.deepseek_key)
-                    usd = next(
-                        (float(s.split()[0]) for s in amount.split(" · ") if s.endswith(" USD")), None
-                    )
-                    threshold = db.setting("low_cents", 100) / 100
-                    if usd is not None:
-                        key = f"warned_{uid}"
-                        if usd >= threshold:
+                    amounts = await balances(lib.cfg.deepseek_key)
+                    unit = currency(db)
+                    amount = amounts.get(unit)
+                    limit = threshold(db, unit)
+                    if amount is not None and enabled(db, uid, "low"):
+                        key = f"warned_{uid}_{unit}"
+                        if amount >= limit:
                             db.set_setting(key, 0)
                         elif not db.setting(key):
                             await lib.bot.send_message(
-                                uid, "⚠️ DeepSeek · " + local(*KINDS["low"]) + f" · {amount}"
+                                uid, "⚠️ DeepSeek · " + local(*KINDS["low"]) + f"\n{amount} {unit} < {limit:.2f} {unit}"
                             )
                             db.set_setting(key, 1)
                             db.record_events(uid, [("low", 1, None)])
