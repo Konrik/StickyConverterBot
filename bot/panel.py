@@ -26,6 +26,23 @@ def keyboard(rows):
     return InlineKeyboardMarkup(inline_keyboard=rows)
 
 
+async def send_post(bot, uid, post):
+    """Render the same immutable Telegram content for preview and delivery."""
+    if post.text:
+        return await bot.send_message(
+            uid, post.text, entities=post.entities, parse_mode=None, disable_web_page_preview=True
+        )
+    caption = dict(caption=post.caption, caption_entities=post.caption_entities, parse_mode=None)
+    visual = dict(has_spoiler=post.has_media_spoiler, show_caption_above_media=post.show_caption_above_media)
+    if post.photo:
+        return await bot.send_photo(uid, post.photo[-1].file_id, **caption, **visual)
+    if post.animation:
+        return await bot.send_animation(uid, post.animation.file_id, **caption, **visual)
+    if post.video:
+        return await bot.send_video(uid, post.video.file_id, **caption, **visual)
+    return await bot.send_document(uid, post.document.file_id, **caption)
+
+
 def toggle(label, key, active):
     return b(
         ("🟢 " if active else "⚪ ") + label + " · " + tr("on" if active else "off"),
@@ -312,8 +329,10 @@ class Panel:
         prompts = {
             "find": L("Send ID or @username.", "Пришли ID или @ник."),
             "broadcast": L(
-                "Send announcement text for preview (up to 3000 characters).",
-                "Пришли текст рассылки для предпросмотра, до 3000 символов.",
+                "Send text or one photo, GIF, video or file with an optional caption. "
+                "You'll see a preview before sending.",
+                "Пришли текст или одно фото, GIF, видео или файл. Можно добавить подпись. "
+                "Перед отправкой покажу пост и число получателей.",
             ),
             "threshold": L(
                 f"Send a positive amount in {target}, e.g. 5 or 2.50. Alerts trigger below this amount.",
@@ -334,17 +353,59 @@ class Panel:
         self.pending = (field, target, time.monotonic() + 600)
         return text, []
 
+    async def preview_post(self, msg, expires):
+        retry = ("broadcast", None, expires)
+        if msg.media_group_id or not (msg.text or msg.photo or msg.animation or msg.video or msg.document):
+            self.pending = retry
+            await msg.answer(
+                L("Send a single message with text, a photo, GIF, video or file. Albums aren't supported.",
+                  "Пришли одно сообщение с текстом, фото, GIF, видео или файлом. Альбомы пока не поддерживаются."),
+                reply_markup=keyboard([back()]),
+            )
+            return
+        audience = self.db.audience(self.lib.cfg)
+        if not audience:
+            await msg.answer(
+                L("No eligible recipients. The administrator is excluded.",
+                  "Некому отправить рассылку. Администратор не входит в список получателей."),
+                reply_markup=keyboard([back()]),
+            )
+            return
+        try:
+            await send_post(self.lib.bot, msg.chat.id, msg)
+        except (TelegramAPIError, asyncio.TimeoutError):
+            self.pending = retry
+            await msg.answer(
+                L("Couldn't preview this post. Try a shorter caption or another file.",
+                  "Не удалось показать пост. Попробуй сократить подпись или прислать другой файл."),
+                reply_markup=keyboard([back()]),
+            )
+            return
+        nonce = secrets.token_hex(8)
+        title = L("Preview above · recipients", "Предпросмотр выше · получателей")
+        rows = [[b(L("Confirm send", "Подтвердить отправку"), "send:" + nonce)],
+                [b(L("Replace post", "Заменить пост"), "broadcast")]]
+        await self.show(msg, (f"{title} · {len(audience)}", rows), False)
+        self.preview = (nonce, msg, audience, time.monotonic() + 600)
+
     async def input(self, msg):
         cfg, db = self.lib.cfg, self.db
-        if not self.pending or msg.from_user.id != cfg.admin_user_id or msg.chat.id != cfg.admin_user_id:
+        if msg.from_user.id != cfg.admin_user_id or msg.chat.id != cfg.admin_user_id:
+            return False
+        if self.preview and (time.monotonic() >= self.preview[3] or (msg.text or "").strip() == "/cancel"):
+            self.preview = None
+        if not self.pending:
             return False
         field, target, expires = self.pending
         self.pending = None
         text = (msg.text or "").strip()
         if text.startswith("/"):
             return False
-        if not text or time.monotonic() > expires:
+        if time.monotonic() > expires or (not text and field != "broadcast"):
             await msg.answer(tr("expired"), reply_markup=keyboard([back()]))
+            return True
+        if field == "broadcast":
+            await self.preview_post(msg, expires)
             return True
         if field == "find":
             uid = (
@@ -368,14 +429,7 @@ class Panel:
                 result = (f"✓ {amount:.2f} {target} · {L(*KINDS['low'])} · {state}\n\n" + title, rows)
             else:
                 result = self.ask(field, target)
-        elif field == "broadcast" and len(text) <= 3000:
-            audience = db.audience(cfg)
-            nonce = secrets.token_hex(8)
-            self.preview = (nonce, text, audience, time.monotonic() + 600)
-            title = L("Preview · recipients", "Предпросмотр · получателей")
-            rows = [[b(L("Confirm send", "Подтвердить отправку"), "send:" + nonce)]] if audience else []
-            result = (f"{title} · {len(audience)}\n\n{text}", rows)
-        elif field != "broadcast" and (
+        elif (
             (target and text == "-")
             or (
                 text.isdecimal()
@@ -490,11 +544,11 @@ class Panel:
             and self.preview[3] > time.monotonic()
             and (not self.task or self.task.done())
         ):
-            _, text, audience, _ = self.preview
+            _, post, audience, _ = self.preview
             self.preview = None
             self.stop = False
             await self.show(msg, (L("Sending…", "Идёт отправка…"), [[b(tr("stop"), "stop")]]))
-            self.task = asyncio.create_task(self.deliver(msg, text, audience))
+            self.task = asyncio.create_task(self.deliver(msg, post, audience))
             return
         elif op == "stop":
             self.stop = True
@@ -503,7 +557,7 @@ class Panel:
             result = (tr("expired"), [])
         await self.show(msg, result, edit, op == "home")
 
-    async def deliver(self, msg, text, audience):
+    async def deliver(self, msg, post, audience):
         sent = failed = 0
         cfg = self.lib.cfg
         for uid in audience:
@@ -512,7 +566,7 @@ class Panel:
             if not cfg.is_user_allowed(uid) or self.db.person(uid)["blocked"]:
                 continue
             try:
-                await self.lib.bot.send_message(uid, text, disable_web_page_preview=True)
+                await send_post(self.lib.bot, uid, post)
                 sent += 1
             except TelegramRetryAfter as exc:
                 failed += 1

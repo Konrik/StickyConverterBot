@@ -388,7 +388,50 @@ class BotTests(unittest.IsolatedAsyncioTestCase):
         await self.send(confirm,button=True)
         await self.dialog.panel.task
         await self.send(confirm,button=True)
-        self.assertEqual([m.chat_id for m in self.calls("sendMessage") if m.text=="News"],[2])
+        self.assertEqual([m.chat_id for m in self.calls("sendMessage") if m.text=="News"],[1,2])
+
+    async def test_broadcast_photo_caption(self):
+        self.lib.cfg = replace(self.lib.cfg, admin_user_id=1)
+        self.db.set_language(1, "ru")
+        await self.send("/start", uid=2)
+        await self.send("/admin")
+        await self.tap("broadcast")
+        photo = [dict(file_id=k, file_unique_id=k, width=w, height=w) for k,w in (("small",80),("full",800))]
+        await self.media(photo=photo, caption="Sticky 2.0\n👀 We're back!",
+                         caption_entities=[dict(type="bold", offset=0, length=10)])
+        self.assertIn("получателей · 1", self.sent[-1].text)
+        self.assertEqual([m.chat_id for m in self.calls("sendPhoto")], [1])
+        confirm = self.sent[-1].reply_markup.inline_keyboard[0][0].callback_data
+        await self.send(confirm, button=True)
+        await self.dialog.panel.task
+        self.assertEqual([m.chat_id for m in self.calls("sendPhoto")], [1,2])
+        for post in self.calls("sendPhoto"):
+            self.assertEqual(post.photo, "full")
+            self.assertEqual(post.caption, "Sticky 2.0\n👀 We're back!")
+            self.assertEqual(post.caption_entities[0].type, "bold")
+            self.assertIsNone(post.reply_markup)
+        self.bot.download.assert_not_awaited()
+
+    async def test_broadcast_replace_and_cancel(self):
+        self.lib.cfg = replace(self.lib.cfg, admin_user_id=1)
+        await self.send("/start",uid=2)
+        await self.send("/admin")
+        await self.tap("broadcast")
+        file = dict(file_id="pic", file_unique_id="pic", width=64, height=32)
+        await self.media(photo=[file], media_group_id="album")
+        self.assertFalse(self.calls("sendPhoto"))
+        await self.media(photo=[file])
+        first = self.sent[-1].reply_markup.inline_keyboard[0][0].callback_data
+        await self.tap("broadcast")
+        await self.media(document=dict(file_id="doc", file_unique_id="doc"), caption="New")
+        self.assertEqual(self.calls("sendDocument")[-1].caption,"New")
+        second = self.sent[-1].reply_markup.inline_keyboard[0][0].callback_data
+        await self.send(first,button=True)
+        self.assertIsNone(self.dialog.panel.task)
+        await self.send("/cancel")
+        await self.send(second,button=True)
+        self.assertIsNone(self.dialog.panel.task)
+        self.assertFalse(self.calls("sendSticker"))
 
     async def test_admin_restrictions(self):
         self.lib.cfg = replace(self.lib.cfg, admin_user_id=1, deepseek_key="test")

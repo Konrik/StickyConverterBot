@@ -1,5 +1,7 @@
 ## Unreleased
 
+- Support single-media broadcasts with formatted captions, separate previews and post replacement.
+
 - Default DeepSeek cost estimates and alerts to CNY. Switch to USD in the panel and keep separate thresholds for both currencies.
 
 - Add opt-in DeepSeek Flash emoji suggestions and confirmed pack-wide replacement.
