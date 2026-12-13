@@ -1,0 +1,11 @@
+[Unit]
+Description=Deploy verified Sticky main builds
+
+[Service]
+Type=oneshot
+UMask=0077
+Environment=PATH=%h/.local/share/sticky-deploy/bin:/usr/local/bin:/usr/bin:/bin
+WorkingDirectory=%h/.local/share/sticky-deploy
+ExecStart=%h/.local/share/sticky-deploy/probe-env/bin/python -B -u %h/.local/share/sticky-deploy/update.py
+TimeoutStartSec=25min
+NoNewPrivileges=yes

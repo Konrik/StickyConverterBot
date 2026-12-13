@@ -2,3 +2,6 @@
 *.bat -text
 *.py text eol=lf
 *.md text eol=lf
+deploy/*.service text eol=lf
+deploy/*.timer text eol=lf
+deploy/*.conf text eol=lf

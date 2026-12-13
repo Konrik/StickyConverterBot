@@ -83,6 +83,8 @@ The database stores Telegram IDs, names, activity and up to 1,000 recent events.
 
 ## Run your own bot
 
+For an existing Ubuntu installation, see [automatic updates with systemd](deploy/README.md). GitHub Actions verifies every push to main. Only configured servers install changes.
+
 [Download the source](https://github.com/Konrik/StickyConverterBot/archive/refs/heads/main.zip), extract it and open a terminal in the project directory. Install **Python 3.10+**, **FFmpeg** with VP9, **FFprobe** and **curl**. Create a bot with [@BotFather](https://t.me/BotFather) and keep its token private.
 
 <details>

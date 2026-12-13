@@ -1,0 +1,11 @@
+[Unit]
+Description=Check for verified Sticky updates
+
+[Timer]
+OnStartupSec=90s
+OnUnitInactiveSec=2min
+AccuracySec=10s
+Unit=sticky-update.service
+
+[Install]
+WantedBy=timers.target

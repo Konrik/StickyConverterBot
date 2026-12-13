@@ -83,6 +83,8 @@ https://7tv.app/emotes/01FHPDFPMG000DWASEV07BSCYM 😂
 
 ## Запустить своего бота
 
+Для бота на Ubuntu доступно [автообновление через systemd](deploy/README.md). GitHub Actions проверяет каждый push в main. Установка обновлений выполняется только на серверах, где настроен таймер.
+
 [Скачай исходники](https://github.com/Konrik/StickyConverterBot/archive/refs/heads/main.zip), распакуй архив и открой терминал в папке проекта. Установи **Python 3.10+**, **FFmpeg** с поддержкой VP9, **FFprobe** и **curl**. Создай бота через [@BotFather](https://t.me/BotFather) и сохрани токен в секрете.
 
 <details>
