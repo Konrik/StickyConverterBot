@@ -86,6 +86,38 @@ class BotTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(create.title,"TT")
         self.assertEqual(len(self.calls("sendSticker")),2)
 
+    async def test_tiktok_nested_sticker(self):
+        link = "https://www.tiktok.com/@a/video/456?share_comment_id=123&comment_author_id=78"
+        animated = "https://p16.tiktokcdn-eu.com/reply.webp"
+        static = "https://p16.ibyteimg.com/reply.png"
+        parent_url = "https://p16.ibyteimg.com/parent.png"
+        reply = {
+            "cid": "123", "aweme_id": "456", "user": {"uid": "78"},
+            "cmt_sticker_struct": {
+                "static_url": {"high_resolution_url": {"url_list": [static]}},
+                "animated_url": {"high_resolution_url": {"url_list": [animated]}},
+            },
+        }
+        parent = {
+            "cid": "111", "aweme_id": "456", "user": {"uid": "78"},
+            "image_list": [{"origin_url": {"url_list": [parent_url]}}],
+            "reply_comment": [None, dict(reply, cid="112"), reply],
+        }
+        with patch.object(tt, "get", return_value=json.dumps({"comments": [parent]})) as get:
+            self.assertEqual(tt.find(link), [(animated, static)])
+            self.assertEqual(get.call_count, 1)
+
+    async def test_tiktok_reply_identity_and_hosts(self):
+        link = "https://www.tiktok.com/@a/video/456?share_comment_id=123&comment_author_id=78"
+        reply = {"cid": "123", "aweme_id": "456", "user": {"uid": "78"},
+                 "image_list": [{"origin_url": {"url_list": ["https://a.tiktokcdn.com/other"]}}]}
+        wrong = [dict(reply, user={"uid": "99"}), dict(reply, aweme_id="789"), dict(reply, cid="124"),
+                 dict(reply, image_list=[{"origin_url": {"url_list": ["https://example.org/a"]}}])]
+        data = {"comments": [{"reply_comment": [{"reply_comment": wrong}]}]}
+        with patch.object(tt, "get", return_value=json.dumps(data)):
+            with self.assertRaisesRegex(tt.TikTokError, "tt_empty"):
+                tt.find(link)
+
     async def test_tiktok_multi(self):
         data, _ = self.api.download_emote_bytes.return_value
         entry = {"cid":"1", "aweme_id":"2", "user":{"uid":"3"},

@@ -53,6 +53,19 @@ def get(url, deadline, head=False, media=False):
         raise TikTokError("tt_network") from exc
 
 
+def _thread_comments(comments):
+    """TikTok may return the requested comment under its parent in reply_comment."""
+    pending = list(reversed(comments))
+    while pending:
+        comment = pending.pop()
+        if not isinstance(comment, dict):
+            continue
+        yield comment
+        replies = comment.get("reply_comment")
+        if isinstance(replies, list):
+            pending.extend(reversed(replies))
+
+
 def find(link):
     deadline = time.monotonic()+40
     for _ in range(4):
@@ -85,7 +98,7 @@ def find(link):
                 if not isinstance(data, dict) or not isinstance(data.get("comments"), list):
                     break
                 received = True
-                for x in data["comments"]:
+                for x in _thread_comments(data["comments"]):
                     if (str(x.get("cid")),str(x.get("aweme_id")),str((x.get("user") or {}).get("uid"))) != (cid,video,uid):
                         continue
                     pics = [(a.get("origin_url") or {}).get("url_list") or [] for a in x.get("image_list") or []]
